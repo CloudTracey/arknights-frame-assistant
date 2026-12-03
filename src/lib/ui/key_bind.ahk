@@ -45,6 +45,7 @@ class KeyBinder {
 
     ; 处理设置保存前事件
     static HandleSettingsSaveStarting(*) {
+        WindowShortcutEditor.CancelRecording()
         KeyBinder.StopHook()
     }
 
@@ -72,6 +73,8 @@ class KeyBinder {
                 KeyBinder.ControlObj.Value := ""
                 if(KeyBinder.ControlObj.Name == "SwitchHotkey")
                     Config.SetCustom(KeyBinder.ControlObj.Name, "")
+                else if RegExMatch(KeyBinder.ControlObj.Name, "^WindowSlot([12])Key$", &slot)
+                    WindowShortcutEditor.RecordKey(Integer(slot[1]), "")
                 else if RegExMatch(KeyBinder.ControlObj.Name, "^CustomHotkey(\d+)Key$", &cmKey)
                     Config.SetCustomHotkeyField(Integer(cmKey[1]), "Key", "")
                 else
@@ -86,6 +89,8 @@ class KeyBinder {
                 KeyBinder.ControlObj.Value := virtualNewkey ; 让GUI显示人能读的东西
                 if(KeyBinder.ControlObj.Name == "SwitchHotkey")
                     Config.SetCustom(KeyBinder.ControlObj.Name, realNewkey)
+                else if RegExMatch(KeyBinder.ControlObj.Name, "^WindowSlot([12])Key$", &slot)
+                    WindowShortcutEditor.RecordKey(Integer(slot[1]), realNewkey)
                 else if RegExMatch(KeyBinder.ControlObj.Name, "^CustomHotkey(\d+)Key$", &cmKey)
                     Config.SetCustomHotkeyField(Integer(cmKey[1]), "Key", realNewkey)
                 else
@@ -178,6 +183,10 @@ WM_LBUTTONDOWN(wParam, lParam, msg, hwnd) {
             if (GuiManager.MainGui = "" || KeyBinder.ControlObj.Gui.Hwnd != GuiManager.MainGui.Hwnd)
                 return
         }
+        if RegExMatch(KeyBinder.ControlObj.Name, "^Window(Custom|Slot[12])(Width|Height)$") {
+            WindowShortcutEditor.CancelRecording(true)
+            return
+        }
         ; 排除非按键绑定输入框
         static nonKeybindEdits := Map(
             "GitHubToken", 1,
@@ -190,6 +199,7 @@ WM_LBUTTONDOWN(wParam, lParam, msg, hwnd) {
             "RunningClientsText", 1
         )
         if nonKeybindEdits.Has(KeyBinder.ControlObj.Name) {
+            WindowShortcutEditor.CancelRecording()
             return
         }
         ; 若为首次点击Edit控件

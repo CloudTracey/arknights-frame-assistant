@@ -96,7 +96,8 @@ class GameClientRegistry {
                         pid: pid,
                         hwnd: hwnd,
                         exePath: exePath,
-                        serverId: info.serverId
+                        serverId: info.serverId,
+                        displayPrefsRoot: info.source = "registry" ? "" : info.registryRoot
                     }
                 }
             } catch Error as e {
@@ -131,7 +132,8 @@ class GameClientRegistry {
             old := this.GetByPid(pid)
             if (old = "")
                 return true
-            if (old.hwnd != client.hwnd || old.exePath != client.exePath || old.serverId != client.serverId)
+            if (old.hwnd != client.hwnd || old.exePath != client.exePath || old.serverId != client.serverId
+                || old.displayPrefsRoot != client.displayPrefsRoot)
                 return true
         }
         return false

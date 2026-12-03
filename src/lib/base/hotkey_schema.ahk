@@ -49,7 +49,8 @@ class HotkeySchema {
         {id: "TogglePlan", nameKey: "「切换常规/卫戍方案」快捷键", descKey: "在常规方案与卫戍协议方案之间切换", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true},
         {id: "VolumeUp", nameKey: "提高音量", descKey: "提高游戏客户端在 Windows 音量合成器中的音量", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true, holdRepeat: true},
         {id: "VolumeDown", nameKey: "降低音量", descKey: "降低游戏客户端在 Windows 音量合成器中的音量", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true, holdRepeat: true},
-        {id: "VolumeMute", nameKey: "静音", descKey: "切换游戏客户端的静音状态", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true}
+        {id: "VolumeMute", nameKey: "静音", descKey: "切换游戏客户端的静音状态", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true},
+        {id: "ToggleWindowMode", nameKey: "切换全屏与窗口", descKey: "切换全屏与窗口，下次以最近的小窗尺寸启动", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true}
     ]
 
     ; id -> nameKey

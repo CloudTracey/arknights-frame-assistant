@@ -11,6 +11,14 @@ class HotkeyConflictValidator {
 
         customCombatQuick := Map()
         customStrongHold := Map()
+        for i, row in WindowSizeBindings.Read(Config.GetImportant("WindowSizeBindings")) {
+            if !StrLen(row.key)
+                continue
+            id := "WindowDirect" i "Key"
+            bindings[id] := row.key
+            customCombatQuick[id] := true
+            customStrongHold[id] := true
+        }
         if IsObject(customHotkeys) {
             for entry in customHotkeys {
                 controlName := "CustomHotkey" entry.Index "Key"
@@ -113,6 +121,8 @@ class HotkeyConflictValidator {
 
     ; 设置界面显示名称（错误提示用）
     static GetDisplayName(controlName) {
+        if RegExMatch(controlName, "^WindowDirect(\d+)Key$", &m)
+            return I18n.T("窗口快捷键 {1}", m[1])
         if Constants.KeyNames.Has(controlName)
             return I18n.T(Constants.KeyNames[controlName])
         if Constants.CustomNames.Has(controlName)

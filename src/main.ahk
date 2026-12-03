@@ -10,6 +10,7 @@
 #Include ./lib/base/single_instance.ahk
 #Include ./lib/base/token_protector.ahk
 #Include ./lib/base/hotkey_schema.ahk
+#Include ./lib/base/window_size_bindings.ahk
 #Include ./lib/base/constants.ahk
 #Include ./lib/base/config.ahk
 #Include ./lib/base/theme.ahk
@@ -42,6 +43,8 @@
 #Include ./lib/core/hotkey/timing_service.ahk
 #Include ./lib/core/hotkey/game_keys.ahk
 #Include ./lib/core/audio/volume_controller.ahk
+#Include ./lib/core/game/window_transition_preview.ahk
+#Include ./lib/core/game/window_mode.ahk
 #Include ./lib/core/hotkey/hotkey_actions.ahk
 #Include ./lib/core/hotkey/custom_script.ahk
 #Include ./lib/core/monitor/level_detector.ahk
@@ -60,6 +63,7 @@
 #Include ./lib/core/launch/game_launcher.ahk
 #Include ./lib/ui/changelog_ui.ahk
 #Include ./lib/ui/status_bar.ahk
+#Include ./lib/ui/window_shortcuts.ahk
 #Include ./lib/ui/gui.ahk
 #Include ./lib/ui/custom_key_editor.ahk
 #Include ./lib/core/monitor/game_monitor.ahk

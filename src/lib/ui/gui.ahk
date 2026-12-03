@@ -46,6 +46,10 @@ class GuiManager {
     static QuickControls := [] ; 快捷操作相关控件
     static StrongHoldProtocolControls := [] ; 卫戍协议相关控件
     static SpecialOpsControls := []   ; 特殊操作相关控件
+    static _WindowSizeTimer := ""
+    static _WindowSizeChoice := 1
+    static _DisplayedRecentSize := ""
+    static _WindowLimitSignature := ""
     static OtherSettingsControls := [] ; 其他设置相关控件
     static NavItems := []              ; 左侧导航项 Text 控件列表
     static NavIndicators := []        ; 每个导航项的竖线指示器
@@ -112,7 +116,8 @@ class GuiManager {
     static GuiImportantKeys := ["Frame", "AutoExit", "AutoOpenSettings", "ExitOnWindowClose",
         "DefaultStrongHoldProtocol", "TabOrder", "HiddenTabs", "AutoRunGame", "AutoStartWithGame", "GamePath",
         "UpdateChannel", "UpdateSource", "AutoUpdate", "UseGitHubToken", "GitHubToken", "AutoBeginPause", "AutoBeginSpeed",
-        "BackCeaseOperations", "InLevelGuard", "DebugEnabled", "Language", "ThemeMode"]
+        "BackCeaseOperations", "InLevelGuard", "DebugEnabled", "Language", "ThemeMode",
+        "WindowSizeMode", "WindowCustomWidth", "WindowCustomHeight"]
 
     ; 初始化GUI（单例模式）
     static Init() {
@@ -551,6 +556,7 @@ class GuiManager {
         StatusBarHints.Register(editVolumeMute, "切换游戏客户端的静音状态")
         this.SpecialOpsControls.Push(txtVolumeMute)
         this.SpecialOpsControls.Push(editVolumeMute)
+        this._CreateWindowModeControls(specialOpsVolumeRowY + 101)
 
         ; -- 其他设置 --
         ; 导航区域右侧分割线
@@ -1036,6 +1042,121 @@ class GuiManager {
         StatusBarHints.Init(this.MainGui)
     }
 
+    static _CreateWindowModeControls(y) {
+        g := this.MainGui
+        sep := Theme.Add(g, "Text", "x" this.GuiXMargin " y" y " w306 h1 BackgroundBorder Section")
+        title := Theme.Add(g, "Text", "xs+40 y" (y-9) " Center cMuted", I18n.T("  游戏窗口  "))
+        this._SetOverlayZ(title, 0)
+        label := Theme.Add(g, "Text", "x30 y" (y+13) " w143", I18n.T("切换全屏与窗口"))
+        key := Theme.Add(g, "Edit", "x177 y" (y+9) " w142 h21 Center -TabStop Uppercase vToggleWindowMode",
+            KeyFormat.VirtualNewkeyFormat(Config.GetHotkey("ToggleWindowMode")))
+        StatusBarHints.Register(key, "切换全屏与窗口，下次以最近的小窗尺寸启动")
+        recent := Theme.Add(g, "Text", "x30 y" (y+38) " w201 vWindowRecentSize")
+        pin := Theme.Add(g, "Button", "x237 y" (y+34) " w82 h21 vWindowPinButton", I18n.T("固定"))
+        pin.OnEvent("Click", (*) => this._ToggleWindowPin())
+        choices := [I18n.T("跟随最近窗口")]
+        for size in GameWindowMode.Presets
+            choices.Push(size[1] " × " size[2])
+        choices.Push(I18n.T("自定义尺寸"))
+        select := Theme.Add(g, "DropDownList", "x30 y" (y+60) " w147 vWindowSizeMode", choices)
+        StatusBarHints.Register(select, "还原窗口大小")
+        select.Value := Config.GetImportant("WindowSizeMode")
+        select.OnEvent("Change", (*) => this._OnWindowSizeMode())
+        width := Theme.Add(g, "Edit", "x183 y" (y+60) " w59 h21 Number Limit5 Center vWindowCustomWidth", Config.GetImportant("WindowCustomWidth"))
+        cross := Theme.Add(g, "Text", "x243 y" (y+63) " w16 Center vWindowSizeCross", "×")
+        height := Theme.Add(g, "Edit", "x260 y" (y+60) " w59 h21 Number Limit5 Center vWindowCustomHeight", Config.GetImportant("WindowCustomHeight"))
+        for ctrl in [width, height]
+            StatusBarHints.Register(ctrl, "宽 {1}–{2}，高 {3}–{4} 像素，宽高比 {5}–{6}", (*) => GameWindowMode.LimitHintArgs())
+        width.OnEvent("Change", (*) => this.TrackChange("WindowCustomWidth"))
+        height.OnEvent("Change", (*) => this.TrackChange("WindowCustomHeight"))
+        this.SpecialOpsControls.Push(sep, title, label, key, recent, pin, select, width, cross, height)
+        this._WindowSizeChoice := select.Value
+        WindowShortcutEditor.Create(g, this.SpecialOpsControls, y)
+    }
+
+    static SetWindowDraft(name, value) {
+        Config.SetImportant(name, value)
+        if this._AllControlsMatchSnapshot()
+            this.SetIsModifiedFalse()
+        else
+            this.SetIsModifiedTrue()
+    }
+
+    static _ToggleWindowPin() {
+        pinned := Config.GetImportant("WindowPinnedSize")
+        value := StrLen(pinned) ? "" : this._DisplayedRecentSize
+        if !StrLen(pinned) && !IsObject(WindowSizeBindings.Dimensions(value))
+            return
+        if !StrLen(pinned) {
+            this.MainGui["WindowSizeMode"].Value := 1
+            this.TrackChange("WindowSizeMode")
+        }
+        this.SetWindowDraft("WindowPinnedSize", value)
+        snapshot := GameWindowMode.EditorSnapshot()
+        this._RenderWindowSize(snapshot)
+        WindowShortcutEditor.Render(snapshot.limits)
+    }
+
+    static _OnWindowSizeMode() {
+        mode := this.MainGui["WindowSizeMode"].Value, previous := this._WindowSizeChoice
+        snapshot := GameWindowMode.EditorSnapshot()
+        if mode = 5 && previous != 5 {
+            size := WindowSizeBindings.Dimensions(snapshot.recent)
+            this.MainGui["WindowCustomWidth"].Value := IsObject(size) ? size[1] : ""
+            this.MainGui["WindowCustomHeight"].Value := IsObject(size) ? size[2] : ""
+            this.TrackChange("WindowCustomWidth")
+            this.TrackChange("WindowCustomHeight")
+        }
+        this.TrackChange("WindowSizeMode")
+        this._RenderWindowSize(snapshot)
+    }
+
+    static _RenderWindowSize(snapshot := unset) {
+        if !IsSet(snapshot)
+            snapshot := GameWindowMode.EditorSnapshot()
+        mode := this.MainGui["WindowSizeMode"].Value
+        this._WindowSizeChoice := mode
+        showCustom := this.CurrentTab = "specialOps" && mode = 5
+        for name in ["WindowCustomWidth", "WindowSizeCross", "WindowCustomHeight"] {
+            ctrl := this.MainGui[name]
+            if ctrl.Visible != showCustom
+                ctrl.Visible := showCustom
+        }
+        size := snapshot.recent
+        this._DisplayedRecentSize := size
+        pinned := Config.GetImportant("WindowPinnedSize")
+        label := StrLen(pinned) ? I18n.T("已固定：{1}", StrReplace(pinned, "x", " × "))
+            : I18n.T("最近窗口：{1}", StrLen(size) ? StrReplace(size, "x", " × ") : I18n.T("尚未读取"))
+        button := this.MainGui["WindowPinButton"], caption := StrLen(pinned) ? I18n.T("取消固定") : I18n.T("固定")
+        if button.Text != caption
+            button.Text := caption
+        canPin := StrLen(size) || StrLen(pinned)
+        if button.Enabled != canPin
+            button.Enabled := canPin
+        if this.MainGui["WindowRecentSize"].Text != label
+            this.MainGui["WindowRecentSize"].Text := label
+    }
+
+    static _WatchWindowSize(redrawShortcuts := false) {
+        if !IsObject(this._WindowSizeTimer)
+            this._WindowSizeTimer := ObjBindMethod(GuiManager, "_WatchWindowSize")
+        if this.CurrentTab != "specialOps" || !IsObject(this.MainGui) || !DllCall("IsWindowVisible", "Ptr", this.MainGui.Hwnd) {
+            SetTimer(this._WindowSizeTimer, 0)
+            return
+        }
+        snapshot := GameWindowMode.EditorSnapshot()
+        this._RenderWindowSize(snapshot)
+        l := snapshot.limits
+        if redrawShortcuts
+            WindowShortcutEditor.Render(l)
+        signature := IsObject(l) ? l.minW "|" l.maxW "|" l.minH "|" l.maxH "|" l.minRatio "|" l.maxRatio : ""
+        if signature != this._WindowLimitSignature {
+            this._WindowLimitSignature := signature
+            this.UpdateSaveButtonState(l)
+        }
+        SetTimer(this._WindowSizeTimer, 500)
+    }
+
     ; 内部：更新热键控件值（从配置）
     static _UpdateHotkeyControlsFromConfig() {
         for key, value in Config.AllHotkeys {
@@ -1189,6 +1310,9 @@ class GuiManager {
                 }
             }
         }
+        WindowShortcutEditor.Load()
+        if this.CurrentTab = "specialOps"
+            this._RenderWindowSize()
         if tabSettingsChanged {
             this.LoadTabSettingsFromConfig()
             this.ApplyTabSettings()
@@ -1558,6 +1682,8 @@ class GuiManager {
     static Show() {
         Theme.Refresh()
         this.MainGui.Show()
+        if this.CurrentTab = "specialOps"
+            this._WatchWindowSize(true)
         StatusBarHints.ShowGreetingOnce()  ; 首次打开窗口显示时段问候语（进程内仅一次）
         if !this.IsModified {
             this.CaptureInitialSnapshot()
@@ -1640,8 +1766,13 @@ class GuiManager {
     }
 
     ; 根据修改状态和冲突状态更新提示与保存按钮
-    static UpdateSaveButtonState() {
-        canSave := this.IsModified && !this.HasHotkeyConflicts
+    static UpdateSaveButtonState(limits := unset) {
+        if !IsSet(limits)
+            limits := GameWindowMode.EditorLimits()
+        badSize := !GameWindowMode.ValidDraft(WindowShortcutEditor.Rows, limits)
+        if this.CurrentTab = "specialOps"
+            WindowShortcutEditor.MarkSizeProblems(limits)
+        canSave := this.IsModified && !this.HasHotkeyConflicts && !badSize
 
         ; 焦点在即将禁用的"保存/应用"上时先移到"取消"，否则会被 Tab 顺序甩到当前分类首个控件
         if (!canSave
@@ -1654,7 +1785,10 @@ class GuiManager {
         try this.BtnApply.Enabled := canSave
 
         try {
-            if this.HasHotkeyConflicts {
+            if badSize {
+                this.HintUnsaved.Text := I18n.T("窗口尺寸无效")
+                this.HintUnsaved.Visible := true
+            } else if this.HasHotkeyConflicts {
                 this.HintUnsaved.Text := I18n.T("存在按键冲突")
                 this.HintUnsaved.Visible := true
             } else {
@@ -1689,6 +1823,7 @@ class GuiManager {
         }
 
         this._PrevConflictedControls := newConflicted
+        WindowShortcutEditor.MarkConflicts(newConflicted)
         this.HasHotkeyConflicts := result.HasConflicts
         this.UpdateSaveButtonState()
     }
@@ -1696,6 +1831,8 @@ class GuiManager {
     ; 捕获初始值快照（从当前 GUI 控件值读取）
     static CaptureInitialSnapshot() {
         this._InitialValues := Map()
+        for name in ["WindowPinnedSize", "WindowSizeBindings"]
+            this._InitialValues[name] := Config.GetImportant(name)
         for key in Config.AllHotkeys {
             try {
                 this._InitialValues[key] := this.MainGui[key].Value
@@ -1744,6 +1881,8 @@ class GuiManager {
 
     ; 跟踪控件变更——与初始快照对比，决定按钮启用/禁用
     static TrackChange(controlName) {
+        if RegExMatch(controlName, "^WindowSlot[12]Key$")
+            return
         if RegExMatch(controlName, "^CustomHotkey\d+Key$") {
             this.TrackCustomHotkeysChange()
             return
@@ -1781,6 +1920,10 @@ class GuiManager {
 
     ; 所有控件（热键/重要/自定义/自定义按键）是否与初始快照一致
     static _AllControlsMatchSnapshot() {
+        for name in ["WindowPinnedSize", "WindowSizeBindings"] {
+            if !(Config.GetImportant(name) == this._InitialValues.Get(name, ""))
+                return false
+        }
         for key in Config.AllHotkeys {
             try {
                 if (this.MainGui[key].Value != this._InitialValues[key])
@@ -2425,6 +2568,7 @@ class GuiManager {
         else if (tabName = "specialOps") {
             this._UpdateTopTabBar("specialOps")
             this._ShowControls(this.SpecialOpsControls)
+            this._WatchWindowSize(true)
             this._ShowControls(this.NotOtherControls)
         }
 
@@ -2498,6 +2642,7 @@ class GuiManager {
             || ((tabName = "keyBind" || tabName = "quick") && this.IsStrongHoldPlanActive)
         if (tabName = this.CurrentTab && !modeDrifted)
             return
+        WindowShortcutEditor.CancelRecording()
         this.CurrentTab := tabName
 
         ; 记录最后选中的功能标签页（排除管理型标签页）
@@ -2541,6 +2686,7 @@ class GuiManager {
 
     ; 重建设置窗口
     static Rebuild() {
+        WindowShortcutEditor.CancelRecording()
         CustomKeyEditor.Close()   ; 主窗口重建（切换语言）前先关闭编辑窗口
         if (this.MainGui = "") {
             this.Init()
@@ -2608,5 +2754,6 @@ HandleSettingsAltF4(*) {
 
 ; 处理 GUI 隐藏时停止 Hook 的事件
 HandleGuiHideStopHook(*) {
+    WindowShortcutEditor.CancelRecording()
     KeyBinder.StopHook()
 }

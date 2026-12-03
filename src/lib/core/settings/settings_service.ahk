@@ -2,6 +2,9 @@
 ; 配置写入唯一入口（单键写口 UpdatePersistedValue），负责配置加载/保存/应用/重置的编排。
 
 class SettingsService {
+    static WriteGameWindowMode(root, changes) {
+        UnityPlayerPrefs.CommitDisplay(root, changes)
+    }
     static Init() {
         EventBus.Subscribe("SettingsSaveRequested", (*) => this.Save())
         EventBus.Subscribe("SettingsApplyRequested", (*) => this.Apply())
@@ -190,6 +193,10 @@ class SettingsService {
 
     ; 内部：校验草稿；返回 {success, missingEntries, missingPaths}
     static _ValidateDraft() {
+        if !GameWindowMode.ValidDraft(WindowSizeBindings.Read(Config.GetImportant("WindowSizeBindings")), GameWindowMode.EditorLimits()) {
+            Logger.Warn("Settings", "窗口宽高无效")
+            return {success:false}
+        }
         Logger.RegisterSecret(Config.GetImportant("GitHubToken"))
 
         currentToken := Config.GetImportant("GitHubToken")
