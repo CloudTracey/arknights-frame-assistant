@@ -67,7 +67,7 @@
 │   │   │   ├── token_protector.ahk # GitHub Token DPAPI 加密保护
 │   │   │   ├── touch_injection.ahk # Touch Injection 模拟点击
 │   │   │   ├── tray.ahk          # 托盘提示封装
-│   │   │   ├── unity_player_prefs.ahk # 读取 Unity PlayerPrefs、保存窗口启动尺寸
+│   │   │   ├── unity_player_prefs.ahk # Unity PlayerPrefs 注册表读取
 │   │   │   ├── window_size_bindings.ahk # 窗口尺寸快捷键的配置格式与校验
 │   │   │   ├── version.ahk       # 内置版本号（唯一来源）
 │   │   │   ├── version_utils.ahk # 版本/JSON 纯工具

@@ -42,7 +42,7 @@
 | `base/display_info.ahk` | 显示信息工具（`DisplayInfo`）：按窗口所在显示器读取当前刷新率（`MonitorFromWindow` → `GetMonitorInfo` → `EnumDisplaySettings`），失败回退主屏 GDI `VREFRESH`；只供游戏帧率识别使用，无状态、无业务 |
 | `base/game_target.ahk` | 「当前目标游戏窗口」的唯一 owner：`Hwnd`/`Pid`/`ExePath`/`ServerId`。未绑定客户端实例时宽松回退旧语义 `ahk_exe Arknights.exe`（决策 D2），保证升级零回归、降级不弹窗；**禁止其他模块再直接写 `"ahk_exe Arknights.exe"`**。只持有状态与查询 API，绑定/仲裁由 `core/game/game_client_registry.ahk` 驱动 |
 | `base/server_profile.ahk` | 区服元数据与识别的唯一 owner（纯数据 + 纯函数，不引用 core/ui、无副作用）。从安装目录/可执行文件推断区服并给出对应 Unity PlayerPrefs 注册表根。多区服细节见 [key_designs_hotkey.md](key_designs_hotkey.md#多区服与热路径预算) |
-| `base/unity_player_prefs.ahk` | 读取按键与帧率配置。窗口快捷键通过 SettingsService 写入启动尺寸，仅在 common_setting 值名唯一时写入。支持事务时整组提交；事务不可用时逐项比较并在写入出错时回滚。兼容路径无法完全排除其他进程并发写入，进程被强制终止时可能留下部分修改。 |
+| `base/unity_player_prefs.ahk` | Unity PlayerPrefs 注册表读取工具（`UnityPlayerPrefs`）：REG_BINARY hex→UTF-8 解码、按前缀枚举值名并在无匹配时回退已知全名；供 `GameKeys` 与游戏帧率识别复用 |
 | `base/window_size_bindings.ahk` | 编解码尺寸快捷键行、解析宽高并按工作区与宽高比校验。 |
 | `base/single_instance.ahk` | 单例识别（命名互斥体 `ArknightsFrameAssistant-Singleton`）。与可执行文件名无关（编译版/未编译版行为一致），不依赖 WMI/COM，启动早期即可安全使用。有意让新进程接管前（托盘重启/提权重启）须先 `Release()`，避免新进程被误判为重复启动 |
 | `base/i18n.ahk` + `base/locales/*.ahk` | 国际化核心（`I18n` 类）与五语言资源（`LocaleZhHans`/`LocaleZhHant`/`LocaleJaJP`/`LocaleKoKR`/`LocaleEnUS`）。详见 [i18n.md](i18n.md) |
@@ -63,7 +63,7 @@
 
 | 模块 | 职责 |
 |------|------|
-| `core/game/window_mode.ahk` | 选择设置页使用的游戏窗口，按其显示器工作区和 DPI 校验尺寸。处理前台游戏的无边框切换、尺寸还原及失败后的窗口恢复。仅能通过注册表推测区服时，快捷键只调整窗口，不写游戏配置。 |
+| `core/game/window_mode.ahk` | 选择设置页使用的游戏窗口，按其显示器工作区和 DPI 校验尺寸。处理前台游戏的无边框切换、尺寸还原及失败后的窗口恢复。 |
 | `core/game/window_transition_preview.ahk` | 在内存中保留上一帧，切换过程中用临时不透明窗口显示，完成或失焦时释放。 |
 | `core/hotkey/game_keys.ahk` | 游戏按键注册表识别 + 注入（`GameKeys` 类）。注册表读取复用 `base/unity_player_prefs.ahk`（hex 解码 + 值名查找）。详见 [key_designs_hotkey.md](key_designs_hotkey.md#gamekeys-类) |
 | `core/hotkey/hotkey_service.ahk`（`HotkeyService`） | 热键注册/注销/分组切换。`RestoreAfterSaveFailure()` 在设置保存/应用/重置失败后按持久化配置重建热键（`HotkeyState` 为否时只恢复 SwitchHotkey）；`GlobalHotkeys`（开局开关/按住开局暂停/方案切换/游戏音量）不受标签页影响、每个功能页都启用，其中 `noActivate` 动作经 `_WrapAction` 只执行不抢焦点；管理页不切组。详见 [key_designs_hotkey.md](key_designs_hotkey.md#热键注册与拦截) |
