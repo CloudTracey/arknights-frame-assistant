@@ -465,6 +465,7 @@ class LocaleEnUS {
     )
     ; 超过 AHK 单条静态声明约 19KB 上限，新增键拆分到 Data3（I18n 会按 Data → Data2 → Data3 顺序查找）
     static Data3 := Map(
+        "请先更改以下冲突按键并应用，再重置按键。", "Change the conflicting bindings below and apply your changes before resetting the keys.",
         "宽 {1}–{2}，高 {3}–{4} 像素，宽高比 {5}–{6}", "Width {1}–{2}, height {3}–{4} px, aspect ratio {5}–{6}",
         "  一键窗口尺寸  ", "  Window shortcuts  ",
         "全屏", "Fullscreen",
@@ -481,13 +482,12 @@ class LocaleEnUS {
         "窗口尺寸无效", "Invalid window size",
         "  游戏窗口  ", "  Game window  ",
         "切换全屏与窗口", "Toggle fullscreen",
-        "切换全屏与窗口，下次以最近的小窗尺寸启动", "Toggle fullscreen. The next launch uses the last window size.",
+        "仅适用于可拖动的游戏窗口，退出游戏前可先还原小窗", "Use in a resizable game window. Restore the window before quitting to keep it small.",
         "还原窗口大小", "Window size on restore",
         "跟随最近窗口", "Use last window size",
         "最近窗口：{1}", "Last window: {1}",
         "尚未读取", "Not available yet",
         "游戏未接受目标窗口尺寸。", "The game did not accept the requested window size.",
-        "游戏配置已变化，请重试。", "The game settings changed. Please try again.",
         "「启用/禁用热键」的快捷键：点击输入框修改，BACKSPACE/DELETE 清除", "Hotkey toggle shortcut: click the field to rebind, BACKSPACE/DELETE to clear",
         "保存全部修改并关闭设置窗口", "Save all changes and close the settings window",
         "保存全部修改并立即生效（窗口不关闭）", "Save all changes and apply immediately (window stays open)",

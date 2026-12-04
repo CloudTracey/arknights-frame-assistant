@@ -50,8 +50,18 @@ class HotkeySchema {
         {id: "VolumeUp", nameKey: "提高音量", descKey: "提高游戏客户端在 Windows 音量合成器中的音量", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true, holdRepeat: true},
         {id: "VolumeDown", nameKey: "降低音量", descKey: "降低游戏客户端在 Windows 音量合成器中的音量", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true, holdRepeat: true},
         {id: "VolumeMute", nameKey: "静音", descKey: "切换游戏客户端的静音状态", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true},
-        {id: "ToggleWindowMode", nameKey: "切换全屏与窗口", descKey: "切换全屏与窗口，下次以最近的小窗尺寸启动", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true}
+        {id: "ToggleWindowMode", nameKey: "切换全屏与窗口", descKey: "仅适用于可拖动的游戏窗口，退出游戏前可先还原小窗", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true, foregroundOnly: true}
     ]
+
+    ; 窗口直达行与切换键共用生效范围和按键行为。
+    static WindowBindings(text) {
+        bindings := [], meta := this.GetItem("ToggleWindowMode")
+        for i, row in WindowSizeBindings.Read(text) {
+            if StrLen(row.key)
+                bindings.Push({id:"WindowDirect" i "Key", key:row.key, row:row, meta:meta})
+        }
+        return bindings
+    }
 
     ; id -> nameKey
     static GetKeyNames() {

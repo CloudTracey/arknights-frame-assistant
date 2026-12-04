@@ -58,17 +58,23 @@ class HotkeyService {
         for item in HotkeySchema.Items {
             if !this.ActionBindings.Has(item.id)
                 continue
-            profile := {Fn: this.ActionBindings[item.id]}
-            if (item.guarded)
-                profile.Guarded := true
-            if (item.onUp)
-                profile.OnUp := true
-            if (item.noActivate)
-                profile.NoActivate := true
-            if (item.HasOwnProp("holdRepeat") && item.holdRepeat)
-                profile.HoldRepeat := true
-            this.ActionCallbacks[item.id] := profile
+            this.ActionCallbacks[item.id] := this._ActionProfile(item, this.ActionBindings[item.id])
         }
+    }
+
+    static _ActionProfile(item, callback) {
+        profile := {Fn: callback}
+        if item.guarded
+            profile.Guarded := true
+        if item.onUp
+            profile.OnUp := true
+        if item.noActivate
+            profile.NoActivate := true
+        if item.HasOwnProp("holdRepeat") && item.holdRepeat
+            profile.HoldRepeat := true
+        if item.HasOwnProp("foregroundOnly") && item.foregroundOnly
+            profile.Context := this.WindowContext
+        return profile
     }
 
     ; 内部：订阅热键事件
@@ -231,56 +237,19 @@ class HotkeyService {
         ; 游戏音量（独立分组：常规/快捷/卫戍协议页均启用）
         "VolumeUp", HotkeyActions.ActionVolumeUp.Bind(HotkeyActions),
         "VolumeDown", HotkeyActions.ActionVolumeDown.Bind(HotkeyActions),
+        "ToggleWindowMode", (*) => GameWindowMode.Toggle(),
         "VolumeMute", HotkeyActions.ActionVolumeMute.Bind(HotkeyActions)
     )
 
     ; 热键回调映射表
     static ActionCallbacks := Map()
 
+    ; 实际注册键名（含 Up）→ HotIf 条件集合。钩子监视器只需枚举键名。
     static ActiveHotkeys := Map()
-
-    static WindowRegistrations := Map()
 
     static _WindowContext(hotkeyName) {
         return GameTarget.IsForegroundCached()
             && (!IsMouseKey(KeyForward.PureKeyName(hotkeyName)) || IsMouseInClient())
-    }
-
-    static _EnableWindowBindings() {
-        bindings := [{key:Config.ReadHotkeyFromIni("ToggleWindowMode"), fn:(*) => GameWindowMode.Toggle()}]
-        pinned := WindowSizeBindings.Dimensions(Config.ReadImportantFromIni("WindowPinnedSize"))
-        for row in WindowSizeBindings.Read(Config.ReadImportantFromIni("WindowSizeBindings")) {
-            if row.target = "pinned" && !IsObject(pinned)
-                continue
-            if StrLen(row.key) && (row.target != "custom" || IsObject(WindowSizeBindings.Dimensions(row.size)))
-                bindings.Push({key:row.key, fn:GameWindowMode.Direct.Bind(GameWindowMode, row)})
-        }
-        pattern := GameKeys.GetInterceptPattern()
-        HotIf(HotkeyService.WindowContext)
-        try {
-            for binding in bindings {
-                if !StrLen(binding.key)
-                    continue
-                try this._RegisterOne(binding.key, {Fn:binding.fn, NoActivate:true}, pattern, this.WindowRegistrations)
-                catch Error as e
-                    Logger.Error("WindowMode", "注册热键失败：" binding.key " - " e.Message)
-            }
-        } finally {
-            HotIf
-        }
-    }
-
-    static _DisableWindowBindings() {
-        if !this.WindowRegistrations.Count
-            return
-        HotIf(HotkeyService.WindowContext)
-        try {
-            for reg in this.WindowRegistrations
-                try Hotkey(reg, , "Off")
-            this.WindowRegistrations.Clear()
-        } finally {
-            HotIf
-        }
     }
 
     static WindowContext := ObjBindMethod(HotkeyService, "_WindowContext")
@@ -327,32 +296,36 @@ class HotkeyService {
     }
 
     ; 注册单个热键
-    static _RegisterOne(hotkeyValue, profile, pattern, registrations := unset) {
-        if !IsSet(registrations)
-            registrations := this.ActiveHotkeys
+    static _RegisterOne(hotkeyValue, profile, pattern) {
+        context := profile.HasOwnProp("Context") ? profile.Context : HotkeyContext
         pureKey := KeyForward.PureKeyName(hotkeyValue)
         skipHoldGate := profile.HasOwnProp("HoldRepeat") && profile.HoldRepeat
         callback := this._WrapAction(profile.Fn, skipHoldGate, profile.HasOwnProp("NoActivate"))
         if (profile.HasOwnProp("OnUp") && !InStr(hotkeyValue, "Wheel")) {
             HoldGuard.MarkUngated(pureKey)
             reg := (hotkeyValue ~= pattern) ? hotkeyValue " Up" : "~" hotkeyValue " Up"
-            Hotkey(reg, callback, "On")
-            registrations.Set(reg, reg)
+            this._EnableVariant(reg, callback, context)
             return
         }
         intercept := hotkeyValue ~= pattern
         reg := intercept ? hotkeyValue : "~" hotkeyValue
-        Hotkey(reg, callback, "On")
-        registrations.Set(reg, reg)
+        this._EnableVariant(reg, callback, context)
         shouldRegisterUp := !InStr(hotkeyValue, "Wheel") && !(profile.HasOwnProp("OnUp"))
         if shouldRegisterUp {
             upCallback := (profile.HasOwnProp("Guarded") && intercept)
                 ? KeyForward.ActionUpForward.Bind(KeyForward)
                 : HotkeyService._WrapUpHold.Bind(HotkeyService)
             upReg := intercept ? hotkeyValue " Up" : "~" hotkeyValue " Up"
-            Hotkey(upReg, upCallback, "On")
-            registrations.Set(upReg, upReg)
+            this._EnableVariant(upReg, upCallback, context)
         }
+    }
+
+    static _EnableVariant(reg, callback, context) {
+        HotIf(context)
+        Hotkey(reg, callback, "On")
+        if !this.ActiveHotkeys.Has(reg)
+            this.ActiveHotkeys[reg] := Map()
+        this.ActiveHotkeys[reg][context] := true
     }
 
     ; 启用热键
@@ -376,27 +349,18 @@ class HotkeyService {
         this._BuildCustomProfiles()
         this._EnableCustomGroup("combatQuick")
         this._EnableCustomGroup("global")
-        this._EnableWindowBindings()
         Logger.Info("Hotkey", "热键已启用，数量=" this.ActiveHotkeys.Count ", 明细: " this._BuildDetailList(Constants.KeyNames))
     }
 
     ; 禁用热键
     static HotkeyOff(silent := false, *) {
-        this._DisableWindowBindings()
-        HotIf(HotkeyContext)
-        for _ , hotkeyValue in HotkeyService.ActiveHotkeys {
-            try Hotkey(hotkeyValue, , "Off")
-            catch Error as e
-                Logger.Error("Hotkey", "关闭热键失败：" hotkeyValue " - " e.Message)
-        }
-        HotkeyService.ActiveHotkeys := Map()
+        this._DisableRegistered()
         KeyForward.DownHandled.Clear()
         KeyForward.SuppressUp.Clear()
         KeyForward.InterceptedKeys.Clear()
         GameKeys.InjectedPressKeys.Clear()
         HoldGuard.Stop()
-        HotIf
-        if !silent
+        if !silent && !this.ActiveHotkeys.Count
             Logger.Info("Hotkey", "热键已禁用")
     }
 
@@ -417,11 +381,27 @@ class HotkeyService {
 
     ; 禁用指定组的热键：直接按 ActiveHotkeys（注册表本身）注销，避免注销条件与注册条件不对称
     static DisableGroup(groupMap) {
-        HotIf(HotkeyContext)
-        for reg, _ in this.ActiveHotkeys
-            try Hotkey(reg, , "Off")
-        this.ActiveHotkeys := Map()
-        HotIf
+        this._DisableRegistered()
+    }
+
+    static _DisableRegistered() {
+        try {
+            for reg, contexts in this.ActiveHotkeys.Clone() {
+                for context in contexts.Clone() {
+                    try {
+                        HotIf(context)
+                        Hotkey(reg, , "Off")
+                        contexts.Delete(context)
+                    } catch Error as e {
+                        Logger.Error("Hotkey", "关闭热键失败：" reg " - " e.Message)
+                    }
+                }
+                if !contexts.Count
+                    this.ActiveHotkeys.Delete(reg)
+            }
+        } finally {
+            HotIf
+        }
     }
 
     ; 构建热键明细列表（日志用）
@@ -463,7 +443,6 @@ class HotkeyService {
             this._EnableCustomGroup("strongHoldProtocol")
         }
         this._EnableCustomGroup("global")
-        this._EnableWindowBindings()
         Logger.Info("Hotkey", "热键已重建，数量=" this.ActiveHotkeys.Count ", 标签页=" tabName
             ", 明细: " this._BuildDetailForActiveTab(tabName) ", 自定义: " this._BuildCustomDetailList())
     }
@@ -485,6 +464,17 @@ class HotkeyService {
             if meta.Guarded
                 profile.Guarded := true
             this.CustomProfiles[id] := {key: entry.Key, group: meta.Group, profile: profile}
+        }
+        pinned := Config.ReadImportantFromIni("WindowPinnedSize")
+        for binding in HotkeySchema.WindowBindings(Config.ReadImportantFromIni("WindowSizeBindings")) {
+            if binding.row.target = "full"
+                callback := GameWindowMode.Fullscreen.Bind(GameWindowMode)
+            else if IsObject(size := WindowSizeBindings.ResolveSize(binding.row, pinned))
+                callback := GameWindowMode.Resize.Bind(GameWindowMode, size)
+            else
+                continue
+            profile := this._ActionProfile(binding.meta, callback)
+            this.CustomProfiles[binding.id] := {key:binding.key, group:binding.meta.group, profile:profile}
         }
     }
 
@@ -516,6 +506,8 @@ class HotkeyService {
     static SwitchHotkey(*) {
         if(this.HotkeyState == true) {
             this.HotkeyOff()
+            if this.ActiveHotkeys.Count
+                return
             this.HotkeyState := false
             EventBus.Publish("HotkeyStateChanged", {enabled: false})
             Logger.Info("Hotkey", "用户禁用热键")

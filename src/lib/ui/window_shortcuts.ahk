@@ -9,7 +9,7 @@ class WindowShortcutEditor {
         title := Theme.Add(g, "Text", "x366 y" (y-9) " Center cMuted", I18n.T("  一键窗口尺寸  "))
         GuiManager._SetOverlayZ(title, 0)
         controls.Push(line, title)
-        targets := [I18n.T("全屏"), "720p", "1080p", "2K", I18n.T("自定义尺寸"), I18n.T("已固定的尺寸")]
+        targets := WindowSizeBindings.Labels()
         loop 2 {
             slot := A_Index, rowY := y+9+(slot-1)*25, prefix := "WindowSlot" slot
             key := Theme.Add(g, "Edit", "x352 y" rowY " w92 h21 Center -TabStop Uppercase v" prefix "Key")
@@ -53,13 +53,12 @@ class WindowShortcutEditor {
     static Render(limits?) {
         if GuiManager.CurrentTab != "specialOps" || !this.Rows.Length
             return
-        if IsObject(KeyBinder.LastEditObject) && RegExMatch(KeyBinder.LastEditObject.Name, "^WindowSlot[12]Key$")
-            this.CancelRecording()
         g := GuiManager.MainGui, pages := Ceil(this.Rows.Length/2)
         this.Rendering := true
         try {
             loop 2 {
                 i := this._Index(A_Index), prefix := "WindowSlot" A_Index
+                KeyBinder.CancelRecording(g[prefix "Key"])
                 exists := i <= this.Rows.Length
                 for suffix in ["Key", "Target", "Remove"]
                     g[prefix suffix].Visible := exists
@@ -77,10 +76,11 @@ class WindowShortcutEditor {
                     g[prefix "Width"].Value := parts.Length ? Trim(parts[1]) : ""
                     g[prefix "Height"].Value := parts.Length >= 2 ? Trim(parts[2]) : ""
                 }
-                if index >= 2 && index <= 4 {
-                    dims := WindowSizeBindings.Presets[index-1]
+                option := WindowSizeBindings.Targets[index]
+                if option.HasOwnProp("size") {
+                    dims := option.size
                     g[prefix "Dim"].Text := dims[1] " × " dims[2]
-                } else if index = 6 {
+                } else if option.id = "pinned" {
                     pinned := Config.GetImportant("WindowPinnedSize")
                     g[prefix "Dim"].Text := StrLen(pinned) ? StrReplace(pinned, "x", " × ") : I18n.T("请先固定窗口尺寸")
                 } else
@@ -127,22 +127,6 @@ class WindowShortcutEditor {
         GuiManager.SetWindowDraft("WindowSizeBindings", WindowSizeBindings.Write(this.Rows))
     }
 
-    ; 尺寸输入框接回键盘输入，翻页时只撤销窗口功能的录制。
-    static CancelRecording(sizeInput := false) {
-        ctrl := KeyBinder.LastEditObject
-        if !IsObject(ctrl) || (!sizeInput && !RegExMatch(ctrl.Name, "^(ToggleWindowMode|WindowSlot[12]Key)$"))
-            return
-        KeyBinder.ModifyHook.OnEnd := ""
-        KeyBinder.ModifyHook.OnKeyUp := ""
-        if KeyBinder.ModifyHook.InProgress
-            KeyBinder.ModifyHook.Stop()
-        try ctrl.Value := KeyBinder.OriginalValue
-        KeyBinder.LastEditObject := ""
-        KeyBinder.WaitingModify := false
-        KeyBinder.ReleaseKey := ""
-        KeyBinder.StopRecordHotkeys()
-    }
-
     static RecordKey(slot, key) {
         i := this._Index(slot)
         if i <= this.Rows.Length {
@@ -155,7 +139,7 @@ class WindowShortcutEditor {
         if this.Rendering
             return
         row := this.Rows[this._Index(slot)]
-        row.target := WindowSizeBindings.Targets[ctrl.Value]
+        row.target := WindowSizeBindings.Targets[ctrl.Value].id
         if row.target = "custom"
             row.size := StrReplace(GameWindowMode.RecentSize(), "x", "×")
         this.Render()

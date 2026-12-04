@@ -110,6 +110,7 @@ class Constants {
         "WindowCustomWidth", "自定义窗口宽度",
         "WindowCustomHeight", "自定义窗口高度",
         "WindowLastSize", "最近窗口大小",
+        "WindowRestoreSession", "游戏窗口还原记录",
         "WindowPinnedSize", "固定的窗口尺寸",
         "WindowSizeBindings", "一键窗口尺寸快捷键",
         "BackCeaseOperations", "使用“返回上级菜单”放弃行动",

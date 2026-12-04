@@ -47,6 +47,7 @@ class Config {
         "WindowCustomWidth", "1920",
         "WindowCustomHeight", "1080",
         "WindowLastSize", "",
+        "WindowRestoreSession", "",
         "WindowPinnedSize", "",
         "WindowSizeBindings", "",
         "BackCeaseOperations", "1",
@@ -974,8 +975,10 @@ class Config {
     ; 恢复按键默认设置
     static ResetHotkeyToDefaults() {
         this._HotkeySettings := this._DefaultHotkeys.Clone()
-        this._CustomSettings.Set("SwitchHotkey", this._DefaultCustom["SwitchHotkey"])
+        this._CustomSettings.Set("SwitchHotkey", this.DefaultSwitchHotkey)
     }
+
+    static DefaultSwitchHotkey => this._DefaultCustom["SwitchHotkey"]
 
     static AllHotkeys => this._HotkeySettings
 

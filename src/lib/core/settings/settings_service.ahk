@@ -2,9 +2,6 @@
 ; 配置写入唯一入口（单键写口 UpdatePersistedValue），负责配置加载/保存/应用/重置的编排。
 
 class SettingsService {
-    static WriteGameWindowMode(root, client) {
-        UnityPlayerPrefs.CommitDisplay(root, client)
-    }
     static Init() {
         EventBus.Subscribe("SettingsSaveRequested", (*) => this.Save())
         EventBus.Subscribe("SettingsApplyRequested", (*) => this.Apply())
@@ -134,6 +131,20 @@ class SettingsService {
         result := MessageBox.Confirm(I18n.T("  确定重置*所有*非自定义按键为默认设置吗 ？"), I18n.T("重置按键设置"))
         if (result != "Yes")
             return
+        ; 重置只写内置热键和总开关键，其余绑定按已保存值预检。
+        customHotkeys := Config.ReadCustomHotkeys()
+        conflicts := HotkeyConflictValidator.FindAll(HotkeySchema.GetDefaultHotkeys(),
+            Map("SwitchHotkey", Config.DefaultSwitchHotkey), customHotkeys, Config.ReadImportantFromIni("WindowSizeBindings"))
+        if conflicts.HasConflicts {
+            message := I18n.T("请先更改以下冲突按键并应用，再重置按键。")
+            for item in conflicts.Items {
+                first := HotkeyConflictValidator.GetDisplayName(item.FirstControl, customHotkeys)
+                second := HotkeyConflictValidator.GetDisplayName(item.SecondControl, customHotkeys)
+                message .= "`n" item.Key "  " first " ↔ " second
+            }
+            MessageBox.Warning(message, I18n.T("重置按键设置"))
+            return
+        }
         EventBus.Publish("HotkeyOff")        ; Legacy
         EventBus.Publish("UnsetSwitchKey")   ; Legacy
         EventBus.Publish("SettingsSaveStarting")

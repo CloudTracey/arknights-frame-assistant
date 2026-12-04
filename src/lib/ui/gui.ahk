@@ -1050,17 +1050,14 @@ class GuiManager {
         label := Theme.Add(g, "Text", "x30 y" (y+13) " w143", I18n.T("切换全屏与窗口"))
         key := Theme.Add(g, "Edit", "x177 y" (y+9) " w142 h21 Center -TabStop Uppercase vToggleWindowMode",
             KeyFormat.VirtualNewkeyFormat(Config.GetHotkey("ToggleWindowMode")))
-        StatusBarHints.Register(key, "切换全屏与窗口，下次以最近的小窗尺寸启动")
+        StatusBarHints.Register(key, HotkeySchema.GetItem("ToggleWindowMode").descKey)
         recent := Theme.Add(g, "Text", "x30 y" (y+38) " w201 vWindowRecentSize")
         pin := Theme.Add(g, "Button", "x237 y" (y+34) " w82 h21 vWindowPinButton", I18n.T("固定"))
         pin.OnEvent("Click", (*) => this._ToggleWindowPin())
-        choices := [I18n.T("跟随最近窗口")]
-        for size in GameWindowMode.Presets
-            choices.Push(size[1] " × " size[2])
-        choices.Push(I18n.T("自定义尺寸"))
+        choices := WindowSizeBindings.Labels(true)
         select := Theme.Add(g, "DropDownList", "x30 y" (y+60) " w147 vWindowSizeMode", choices)
         StatusBarHints.Register(select, "还原窗口大小")
-        select.Value := Config.GetImportant("WindowSizeMode")
+        select.Value := WindowSizeBindings.RestoreTarget(Config.GetImportant("WindowSizeMode")).mode
         select.OnEvent("Change", (*) => this._OnWindowSizeMode())
         width := Theme.Add(g, "Edit", "x183 y" (y+60) " w59 h21 Number Limit5 Center vWindowCustomWidth", Config.GetImportant("WindowCustomWidth"))
         cross := Theme.Add(g, "Text", "x243 y" (y+63) " w16 Center vWindowSizeCross", "×")
@@ -1088,7 +1085,7 @@ class GuiManager {
         if !StrLen(pinned) && !IsObject(WindowSizeBindings.Dimensions(value))
             return
         if !StrLen(pinned) {
-            this.MainGui["WindowSizeMode"].Value := 1
+            this.MainGui["WindowSizeMode"].Value := WindowSizeBindings.Follow.mode
             this.TrackChange("WindowSizeMode")
         }
         this.SetWindowDraft("WindowPinnedSize", value)
@@ -1100,7 +1097,7 @@ class GuiManager {
     static _OnWindowSizeMode() {
         mode := this.MainGui["WindowSizeMode"].Value, previous := this.WindowSizeChoice
         snapshot := GameWindowMode.EditorSnapshot()
-        if mode = 5 && previous != 5 {
+        if mode != previous && WindowSizeBindings.RestoreTarget(mode).id = "custom" {
             size := WindowSizeBindings.Dimensions(snapshot.recent)
             this.MainGui["WindowCustomWidth"].Value := IsObject(size) ? size[1] : ""
             this.MainGui["WindowCustomHeight"].Value := IsObject(size) ? size[2] : ""
@@ -1116,7 +1113,7 @@ class GuiManager {
             snapshot := GameWindowMode.EditorSnapshot()
         mode := this.MainGui["WindowSizeMode"].Value
         this.WindowSizeChoice := mode
-        showCustom := this.CurrentTab = "specialOps" && mode = 5
+        showCustom := this.CurrentTab = "specialOps" && WindowSizeBindings.RestoreTarget(mode).id = "custom"
         for name in ["WindowCustomWidth", "WindowSizeCross", "WindowCustomHeight"] {
             ctrl := this.MainGui[name]
             if ctrl.Visible != showCustom
@@ -1909,13 +1906,11 @@ class GuiManager {
         else if (Config.AllCustom.Has(controlName) && controlName != "SwitchHotkey") {
             Config.SetCustom(controlName, currentValue)
         }
-        if (this._InitialValues.Has(controlName) && currentValue == this._InitialValues[controlName]) {
-            if this._AllControlsMatchSnapshot()
-                this.SetIsModifiedFalse()
-        } else {
-            ; 有差异
+        if (this._InitialValues.Has(controlName) && currentValue == this._InitialValues[controlName]
+            && this._AllControlsMatchSnapshot())
+            this.SetIsModifiedFalse()
+        else
             this.SetIsModifiedTrue()
-        }
     }
 
     ; 所有控件（热键/重要/自定义/自定义按键）是否与初始快照一致
@@ -2642,7 +2637,7 @@ class GuiManager {
             || ((tabName = "keyBind" || tabName = "quick") && this.IsStrongHoldPlanActive)
         if (tabName = this.CurrentTab && !modeDrifted)
             return
-        WindowShortcutEditor.CancelRecording()
+        KeyBinder.CancelRecording()
         this.CurrentTab := tabName
 
         ; 记录最后选中的功能标签页（排除管理型标签页）
@@ -2686,7 +2681,7 @@ class GuiManager {
 
     ; 重建设置窗口
     static Rebuild() {
-        WindowShortcutEditor.CancelRecording()
+        KeyBinder.CancelRecording()
         CustomKeyEditor.Close()   ; 主窗口重建（切换语言）前先关闭编辑窗口
         if (this.MainGui = "") {
             this.Init()
@@ -2754,6 +2749,5 @@ HandleSettingsAltF4(*) {
 
 ; 处理 GUI 隐藏时停止 Hook 的事件
 HandleGuiHideStopHook(*) {
-    WindowShortcutEditor.CancelRecording()
-    KeyBinder.StopHook()
+    KeyBinder.CancelRecording()
 }

@@ -1,7 +1,15 @@
 ; == 一键窗口尺寸的配置格式 ==
 class WindowSizeBindings {
-    static Targets := ["full", "720", "1080", "1440", "custom", "pinned"]
-    static Presets := [[1280, 720], [1920, 1080], [2560, 1440]]
+    ; id 是直达键的存储值；mode 是旧版 INI 的还原模式编号，不随直达菜单排序改变。
+    static Follow := {id:"recent", label:"跟随最近窗口", mode:1}
+    static Targets := [
+        {id:"full", label:"全屏"},
+        {id:"720", label:"720p", size:[1280, 720], mode:2},
+        {id:"1080", label:"1080p", size:[1920, 1080], mode:3},
+        {id:"1440", label:"2K", size:[2560, 1440], mode:4},
+        {id:"custom", label:"自定义尺寸", mode:5},
+        {id:"pinned", label:"已固定的尺寸"}
+    ]
 
     static NewRow(target := "full") => {key:"", target:target, size:""}
 
@@ -13,11 +21,37 @@ class WindowSizeBindings {
     }
 
     static TargetIndex(target) {
-        for i, id in this.Targets {
-            if id = target
+        for i, option in this.Targets {
+            if option.id = target
                 return i
         }
         return 0
+    }
+
+    static RestoreTarget(mode) {
+        for option in this.Targets {
+            if option.HasOwnProp("mode") && option.mode = mode
+                return option
+        }
+        return this.Follow
+    }
+
+    static Labels(restore := false) {
+        labels := restore ? [I18n.T(this.Follow.label)] : []
+        for option in this.Targets {
+            if restore && !option.HasOwnProp("mode")
+                continue
+            if option.HasOwnProp("size")
+                label := restore ? option.size[1] " × " option.size[2] : option.label
+            else
+                label := I18n.T(option.label)
+            if restore {
+                labels.Length := Max(labels.Length, option.mode)
+                labels[option.mode] := label
+            } else
+                labels.Push(label)
+        }
+        return labels
     }
 
     static _Escape(s) => StrReplace(StrReplace(StrReplace(s, "%", "%25"), "|", "%7C"), ";", "%3B")
@@ -54,15 +88,20 @@ class WindowSizeBindings {
             && w+1 >= h*limits.minRatio && w-1 <= h*limits.maxRatio
     }
 
-    static RowFits(row, limits, pinned) {
+    static ResolveSize(row, pinned) {
         if row.target = "custom"
-            return (!StrLen(row.key) && !StrLen(row.size)) || this.Fits(this.Dimensions(row.size), limits)
-        if !StrLen(row.key) || row.target = "full"
-            return true
+            return this.Dimensions(row.size)
         if row.target = "pinned"
-            return !StrLen(pinned) || this.Fits(this.Dimensions(pinned), limits)
+            return this.Dimensions(pinned)
         index := this.TargetIndex(row.target)
-        return index >= 2 && index <= 4 && this.Fits(this.Presets[index-1], limits)
+        return index && this.Targets[index].HasOwnProp("size") ? this.Targets[index].size : 0
     }
 
+    static RowFits(row, limits, pinned) {
+        if row.target = "full" || (row.target = "pinned" && !StrLen(pinned))
+            return true
+        if !StrLen(row.key) && (row.target != "custom" || !StrLen(row.size))
+            return true
+        return this.Fits(this.ResolveSize(row, pinned), limits)
+    }
 }

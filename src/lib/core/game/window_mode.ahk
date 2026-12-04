@@ -1,6 +1,5 @@
 ; == 游戏窗口模式 ==
 class GameWindowMode {
-    static Presets := WindowSizeBindings.Presets
     static WindowSnapshots := Map()
     static RecentWindowSize := ""
     static Switching := false
@@ -132,9 +131,10 @@ class GameWindowMode {
         if !this._ValidShortcutDraft(rows, limits, pinned)
             return false
         mode := Config.GetImportant("WindowSizeMode")
-        if IsInteger(mode) && mode >= 2 && mode <= 4
-            size := this.Presets[Integer(mode)-1]
-        else if mode = 5
+        option := WindowSizeBindings.RestoreTarget(mode)
+        if option.HasOwnProp("size")
+            size := option.size
+        else if option.id = "custom"
             size := WindowSizeBindings.Dimensions(Config.GetImportant("WindowCustomWidth") "x" Config.GetImportant("WindowCustomHeight"))
         else if StrLen(pinned)
             size := WindowSizeBindings.Dimensions(pinned)
@@ -147,17 +147,17 @@ class GameWindowMode {
         if mode != Config.ReadImportantFromIni("WindowSizeMode")
             || (StrLen(key) && key != Config.ReadHotkeyFromIni("ToggleWindowMode"))
             return false
-        if mode = 5
+        if option.id = "custom"
             return Config.GetImportant("WindowCustomWidth") == Config.ReadImportantFromIni("WindowCustomWidth")
                 && Config.GetImportant("WindowCustomHeight") == Config.ReadImportantFromIni("WindowCustomHeight")
-        return mode != 1 || pinned == Config.ReadImportantFromIni("WindowPinnedSize")
+        return option.id != "recent" || pinned == Config.ReadImportantFromIni("WindowPinnedSize")
     }
 
     static _Size(current) {
-        mode := Config.ReadImportantFromIni("WindowSizeMode")
-        if IsInteger(mode) && mode >= 2 && mode <= 4
-            return this.Presets[Integer(mode) - 1]
-        if mode = 5 {
+        option := WindowSizeBindings.RestoreTarget(Config.ReadImportantFromIni("WindowSizeMode"))
+        if option.HasOwnProp("size")
+            return option.size
+        if option.id = "custom" {
             w := Config.ReadImportantFromIni("WindowCustomWidth"), h := Config.ReadImportantFromIni("WindowCustomHeight")
             return WindowSizeBindings.Dimensions(w "x" h)
         }
@@ -224,10 +224,10 @@ class GameWindowMode {
         return this._MatchesStyle(s, target) && this._Same(s.client, target.client) && this._Same(s.outer, target.outer)
     }
 
-    static _Switch(hwnd, pid, target, full, nativeStart := false) {
+    static _Switch(hwnd, pid, target, full) {
         if !WinExist("ahk_id " hwnd " ahk_pid " pid)
             throw TargetError()
-        if !full && !nativeStart && !this._Framed(this._Read(hwnd)) {
+        if !full && !this._Framed(this._Read(hwnd)) {
             this._Sizing(hwnd, true)
             try this._Move(hwnd, target.client, false)
             finally this._Sizing(hwnd, false)
@@ -238,19 +238,17 @@ class GameWindowMode {
             if !WinExist("ahk_id " hwnd " ahk_pid " pid)
                 throw TargetError()
             current := this._Read(hwnd)
-            if !full && !nativeStart {
-                if !this._Framed(current) && !this._Same(current.client, target.client) {
-                    this._Sizing(hwnd, true)
-                    try this._Move(hwnd, target.client, false)
-                    finally this._Sizing(hwnd, false)
-                    Sleep delay
-                    continue
-                }
+            if !full && !this._Framed(current) && !this._Same(current.client, target.client) {
+                this._Sizing(hwnd, true)
+                try this._Move(hwnd, target.client, false)
+                finally this._Sizing(hwnd, false)
+                Sleep delay
+                continue
             }
             if !full
                 this._Sizing(hwnd, true)
             try {
-                if !full && !nativeStart && !this._Framed(current)
+                if !full && !this._Framed(current)
                     this._Move(hwnd, target.client, false)
                 if !full && this._MatchesStyle(current, target)
                     this._Move(hwnd, target.outer, false)
@@ -272,44 +270,86 @@ class GameWindowMode {
         throw Error(I18n.T("游戏未接受目标窗口尺寸。"))
     }
 
-    static _RegistryRoot(pid) {
-        client := GameClientRegistry.GetByPid(pid)
-        return IsObject(client) ? client.displayPrefsRoot : ""
-    }
-
-    static _SafeSize(root, limits) {
-        fromGame := StrLen(root) ? [RegRead(root, "Screenmanager Resolution Window Width_h2524650974", 0),
-            RegRead(root, "Screenmanager Resolution Window Height_h1684712807", 0)] : 0
-        for size in [WindowSizeBindings.Dimensions(this.RecentWindowSize), WindowSizeBindings.Dimensions(Config.ReadImportantFromIni("WindowLastSize")),
-            fromGame, this.Presets[2], this.Presets[1], [640,480]] {
-            if WindowSizeBindings.Fits(size, limits)
-                return size
-        }
-        w := Min(limits.maxW, Floor(limits.maxH*16/9)), size := [w, Round(w*9/16)]
+    ; 换屏后优先还原实测尺寸，只有超出当前范围时才按原窗口比例适配工作区。
+    static _FitRecordedSize(client, limits) {
+        size := [client.w, client.h]
         if WindowSizeBindings.Fits(size, limits)
             return size
-        throw ValueError("当前工作区没有可用的小窗尺寸")
-    }
-
-    ; 新进程或失效的旧快照使用已校验的尺寸重建外框。
-    static _WindowFromFullscreen(mon, size) {
-        work := mon.work, frame := this._FrameAtDpi(mon.dpi)
-        o := {w:size[1]+frame.w, h:size[2]+frame.h}
-        o.x := work.x + Max(0, (work.w-o.w)//2), o.y := work.y + Max(0, (work.h-o.h)//2)
-        return {outer:o, client:{x:o.x-frame.x, y:o.y-frame.y, w:size[1], h:size[2]}, style:0xCE0000, ex:0x100, basis:mon}
+        ratio := Max(limits.minRatio, Min(client.w/client.h, limits.maxRatio))
+        h := Min(client.h, limits.maxH, Floor(limits.maxW/ratio))
+        h := Max(h, limits.minH, Ceil(limits.minW/ratio))
+        size := [Round(h*ratio), h]
+        if !WindowSizeBindings.Fits(size, limits)
+            throw ValueError("原窗口尺寸无法适配当前工作区")
+        return size
     }
 
     static Toggle() => this._Change("toggle")
 
-    static Direct(row, *) {
-        index := WindowSizeBindings.TargetIndex(row.target)
-        if index = 1
-            this._Change("full")
-        else {
-            size := index >= 2 && index <= 4 ? this.Presets[index-1]
-                : WindowSizeBindings.Dimensions(row.target = "pinned" ? Config.ReadImportantFromIni("WindowPinnedSize") : row.size)
-            if IsObject(size)
-                this._Change("window", size)
+    static Fullscreen(*) => this._Change("full")
+
+    static Resize(size, *) => this._Change("window", size)
+
+    static _ProcessStamp(pid) {
+        return ComObjGet("winmgmts:").Get("Win32_Process.Handle='" pid "'").CreationDate
+    }
+
+    static _RectText(r) => r.x "," r.y "," r.w "," r.h
+
+    static _SavedRect(text) {
+        if !RegExMatch(text, "^(-?\d{1,10}),(-?\d{1,10}),([1-9]\d{0,8}),([1-9]\d{0,8})$", &m)
+            throw ValueError("窗口记录中的矩形无效")
+        return {x:Integer(m[1]), y:Integer(m[2]), w:Integer(m[3]), h:Integer(m[4])}
+    }
+
+    ; 正常退出时仅向 AFA 自身的配置交接本次实际捕获的窗口记录。
+    static _SaveSession(*) {
+        records := ""
+        this._CleanClosed()
+        for hwnd, entry in this.WindowSnapshots {
+            try {
+                stamp := this._ProcessStamp(entry.pid)
+                if !StrLen(stamp) || this._Framed(this._Read(hwnd))
+                    continue
+                s := entry.original, m := s.basis
+                records .= (StrLen(records) ? ";" : "") hwnd "|" entry.pid "|" stamp "|" s.style "|" s.ex
+                    . "|" m.id "|" m.dpi "|" this._RectText(m.work) "|" this._RectText(s.outer) "|" this._RectText(s.client)
+            } catch Error as e {
+                Logger.Warn("WindowMode", "跳过已失效的窗口记录：" e.Message)
+            }
+        }
+        if records != Config.ReadImportantFromIni("WindowRestoreSession") {
+            result := SettingsService.UpdatePersistedValue("WindowRestoreSession", records)
+            if !result.success
+                Logger.Warn("WindowMode", "窗口记录交接失败：" result.message)
+        }
+        return 0
+    }
+
+    static _LoadSession() {
+        records := Config.ReadImportantFromIni("WindowRestoreSession")
+        if !StrLen(records)
+            return
+        result := SettingsService.UpdatePersistedValue("WindowRestoreSession", "")
+        if !result.success {
+            Logger.Warn("WindowMode", "窗口记录未能取出：" result.message)
+            return
+        }
+        for record in StrSplit(records, ";") {
+            try {
+                f := StrSplit(record, "|")
+                if f.Length != 10
+                    continue
+                hwnd := Integer(f[1]), pid := Integer(f[2])
+                if !WinExist("ahk_id " hwnd " ahk_pid " pid) || this._ProcessStamp(pid) != f[3]
+                    continue
+                basis := {id:Integer(f[6]), dpi:Integer(f[7]), work:this._SavedRect(f[8])}
+                s := {style:Integer(f[4]), ex:Integer(f[5]), basis:basis, outer:this._SavedRect(f[9]), client:this._SavedRect(f[10])}
+                if basis.dpi > 0 && this._Framed(s) && s.outer.w >= s.client.w && s.outer.h >= s.client.h
+                    this.WindowSnapshots[hwnd] := {pid:pid, original:s}
+            } catch Error as e {
+                Logger.Warn("WindowMode", "忽略失效的窗口记录：" e.Message)
+            }
         }
     }
 
@@ -322,53 +362,57 @@ class GameWindowMode {
             dpi := DllCall("SetThreadDpiAwarenessContext", "Ptr", -4, "Ptr")
             if !this.WatchingClients {
                 EventBus.Subscribe("GameClientsChanged", ObjBindMethod(this, "_CleanClosed"))
+                OnExit(ObjBindMethod(this, "_SaveSession"), -1)
                 this.WatchingClients := true
+                this._LoadSession()
             }
             this._CleanClosed()
             before := this._Read(hwnd), mon := this._Monitor(hwnd)
             before.basis := mon
             framed := this._Framed(before), full := action = "toggle" ? framed : action = "full"
-            nativeStart := !framed && !this.WindowSnapshots.Has(hwnd)
-            root := this._RegistryRoot(pid)
             if before.client.w < 1 || before.client.h < 1 || DllCall("IsIconic", "Ptr", hwnd)
                 return
-            original := framed ? before : (nativeStart ? 0 : this._NormalAtMonitor(this.WindowSnapshots[hwnd].original, mon))
+            if framed {
+                if this.WindowSnapshots.Has(hwnd)
+                    this.WindowSnapshots.Delete(hwnd)
+                original := before
+            } else if this.WindowSnapshots.Has(hwnd) && this._AtTarget(before, {outer:mon.full, client:mon.full, style:this.POPUP, ex:0})
+                original := this._NormalAtMonitor(this.WindowSnapshots[hwnd].original, mon)
+            else {
+                if this.WindowSnapshots.Has(hwnd)
+                    this.WindowSnapshots.Delete(hwnd)
+                return
+            }
             limits := this._Limits(mon, original)
             if IsObject(requested) && !WindowSizeBindings.Fits(requested, limits)
                 throw ValueError("快捷键目标不在当前显示器的可用尺寸范围内")
-            validOriginal := IsObject(original) && WindowSizeBindings.Fits([original.client.w, original.client.h], limits)
-                && original.outer.w <= mon.work.w && original.outer.h <= mon.work.h
-            if !validOriginal
-                original := this._WindowFromFullscreen(mon, this._SafeSize(root, limits))
             if full {
                 target := {outer:mon.full, client:mon.full, style:this.POPUP, ex:0}
-                startupClient := original.client
+                recentClient := original.client
             } else {
                 size := IsObject(requested) ? requested : this._Size(original.client)
                 if !WindowSizeBindings.Fits(size, limits) {
                     if action != "toggle"
                         throw ValueError("还原目标不在当前显示器的可用尺寸范围内")
-                    size := [original.client.w, original.client.h]
+                    size := this._FitRecordedSize(original.client, limits)
                 }
                 target := this._Target(original, size, mon.work)
-                startupClient := target.client
+                recentClient := target.client
             }
             move := !this._AtTarget(before, target)
             if move && (full || this._Same(before.client, mon.full))
                 preview := WindowTransitionPreview.Freeze(hwnd, before.client, mon.full)
             try {
                 if move
-                    this._Switch(hwnd, pid, target, full, nativeStart)
+                    this._Switch(hwnd, pid, target, full)
                 if !WinExist("ahk_id " hwnd " ahk_pid " pid)
                     throw TargetError()
-                if StrLen(root)
-                    SettingsService.WriteGameWindowMode(root, startupClient)
-                else
-                    Logger.Warn("WindowMode", "无法确认客户端配置路径，仅切换当前窗口")
             } catch Error as e {
                 if move && WinExist("ahk_id " hwnd " ahk_pid " pid) {
-                    safeBefore := framed ? validOriginal : this._Same(before.outer, mon.full)
-                    try this._Switch(hwnd, pid, safeBefore ? before : original, safeBefore && !framed)
+                    try {
+                        if !this._AtTarget(this._Read(hwnd), before)
+                            this._Switch(hwnd, pid, before, !framed)
+                    }
                     catch Error as rollbackError {
                         Logger.Warn("WindowMode", "窗口回滚失败：" rollbackError.Message)
                         if full && framed
@@ -381,7 +425,7 @@ class GameWindowMode {
                 this.WindowSnapshots[hwnd] := {pid:pid, original:original}
             else if !full && this.WindowSnapshots.Has(hwnd)
                 this.WindowSnapshots.Delete(hwnd)
-            this.RecentWindowSize := startupClient.w "x" startupClient.h
+            this.RecentWindowSize := recentClient.w "x" recentClient.h
             if (Config.ReadImportantFromIni("WindowLastSize") != this.RecentWindowSize) {
                 save := SettingsService.UpdatePersistedValue("WindowLastSize", this.RecentWindowSize)
                 if !save.success

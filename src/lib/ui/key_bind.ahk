@@ -17,23 +17,38 @@ class KeyBinder {
         this.ModifyHook.KeyOpt("{All}", "E")
         this.ModifyHook.KeyOpt("{LCtrl}{RCtrl}{LAlt}{RAlt}{LShift}{RShift}", "-E +N")
         this.ModifyHook.OnKeyUp := (ih, vk, sc) => this.OnKeyUp(ih, vk, sc)
-        this.ModifyHook.OnEnd := (*) => this.EndChange(this.ModifyHook.EndMods . this.ReleaseKey . this.ModifyHook.EndKey)
+        this.ModifyHook.OnEnd := (ih) => this.EndChange(ih, ih.EndMods . this.ReleaseKey . ih.EndKey)
         this.ModifyHook.Start()
         ; 录制会话开始：注册鼠标/滚轮录制热键
         this.StartRecordHotkeys()
     }
     ; 释放Hook
-    static StopHook() {
+    static StopHook(focusCancel := true) {
+        this.ModifyHook.OnEnd := ""
+        this.ModifyHook.OnKeyUp := ""
         if(this.ModifyHook.InProgress) {
-            this.ModifyHook.OnEnd := ""
             this.ModifyHook.Stop()
-            EventBus.Publish("KeyBindFocusCancel")
+            if focusCancel
+                EventBus.Publish("KeyBindFocusCancel")
         }
         this.StopRecordHotkeys()
     }
 
+    ; 调整焦点或重绘时恢复旧值。传入控件时只撤销该控件的录制。
+    static CancelRecording(ctrl?, focusCancel := false) {
+        if !IsObject(this.LastEditObject) || (IsSet(ctrl) && ctrl != this.LastEditObject)
+            return
+        try this.LastEditObject.Value := this.OriginalValue
+        this.LastEditObject := ""
+        this.WaitingModify := false
+        this.ReleaseKey := ""
+        this.StopHook(focusCancel)
+    }
+
     ; 处理指定按键释放
     static OnKeyUp(ih, vk, sc) {
+        if ih != KeyBinder.ModifyHook || !KeyBinder.WaitingModify
+            return
         KeyBinder.ReleaseKey := GetKeyName(Format("vk{:x}sc{:x}", vk, sc))
         KeyBinder.ReleaseKey := RegExReplace(KeyBinder.ReleaseKey, "i)^L", "<")
         KeyBinder.ReleaseKey := RegExReplace(KeyBinder.ReleaseKey, "i)^R", ">")
@@ -45,12 +60,14 @@ class KeyBinder {
 
     ; 处理设置保存前事件
     static HandleSettingsSaveStarting(*) {
-        WindowShortcutEditor.CancelRecording()
-        KeyBinder.StopHook()
+        KeyBinder.CancelRecording()
     }
 
     ; 改绑按键
-    static EndChange(Newkey) {
+    static EndChange(ih, Newkey) {
+        if ih != KeyBinder.ModifyHook || !IsObject(KeyBinder.LastEditObject)
+            return
+        ctrl := KeyBinder.LastEditObject
         virtualNewkey := KeyFormat.VirtualNewkeyFormat(Newkey)        ; 在GUI上显示的键值
         realNewkey := KeyFormat.RealNewkeyFormat(Newkey)              ; 触发热键的实际键值
         ; 若没有输入按键
@@ -68,34 +85,22 @@ class KeyBinder {
         ; 若有输入按键且不是鼠标左键
         if(Newkey != "") {
             pureNewkey := RegExReplace(Newkey, "^[~*$!^+#&<>()]+")
-            if(pureNewkey == "Backspace" || pureNewkey == "Delete") {
-                Logger.Info("KeyBind", "清除按键：" KeyBinder.ControlObj.Name)
-                KeyBinder.ControlObj.Value := ""
-                if(KeyBinder.ControlObj.Name == "SwitchHotkey")
-                    Config.SetCustom(KeyBinder.ControlObj.Name, "")
-                else if RegExMatch(KeyBinder.ControlObj.Name, "^WindowSlot([12])Key$", &slot)
-                    WindowShortcutEditor.RecordKey(Integer(slot[1]), "")
-                else if RegExMatch(KeyBinder.ControlObj.Name, "^CustomHotkey(\d+)Key$", &cmKey)
-                    Config.SetCustomHotkeyField(Integer(cmKey[1]), "Key", "")
-                else
-                    Config.SetHotkey(KeyBinder.ControlObj.Name, "")
-                KeyBinder.NotifyBindingChanged(KeyBinder.ControlObj.Name)
-            }
-            else if(pureNewkey == "LWin" OR pureNewkey == "RWin") {
-                KeyBinder.LastEditObject.Value := KeyBinder.OriginalValue
-            }
-            else {
-                Logger.Info("KeyBind", "改键：" KeyBinder.ControlObj.Name " → " realNewkey)
-                KeyBinder.ControlObj.Value := virtualNewkey ; 让GUI显示人能读的东西
-                if(KeyBinder.ControlObj.Name == "SwitchHotkey")
-                    Config.SetCustom(KeyBinder.ControlObj.Name, realNewkey)
-                else if RegExMatch(KeyBinder.ControlObj.Name, "^WindowSlot([12])Key$", &slot)
+            if(pureNewkey == "LWin" OR pureNewkey == "RWin") {
+                ctrl.Value := KeyBinder.OriginalValue
+            } else {
+                if(pureNewkey == "Backspace" || pureNewkey == "Delete")
+                    realNewkey := "", virtualNewkey := ""
+                Logger.Info("KeyBind", "改键：" ctrl.Name " → " realNewkey)
+                ctrl.Value := virtualNewkey
+                if(ctrl.Name == "SwitchHotkey")
+                    Config.SetCustom(ctrl.Name, realNewkey)
+                else if RegExMatch(ctrl.Name, "^WindowSlot([12])Key$", &slot)
                     WindowShortcutEditor.RecordKey(Integer(slot[1]), realNewkey)
-                else if RegExMatch(KeyBinder.ControlObj.Name, "^CustomHotkey(\d+)Key$", &cmKey)
+                else if RegExMatch(ctrl.Name, "^CustomHotkey(\d+)Key$", &cmKey)
                     Config.SetCustomHotkeyField(Integer(cmKey[1]), "Key", realNewkey)
                 else
-                    Config.SetHotkey(KeyBinder.ControlObj.Name, realNewkey) ; 把人不能读也不该读的东西丢给内存
-                KeyBinder.NotifyBindingChanged(KeyBinder.ControlObj.Name)
+                    Config.SetHotkey(ctrl.Name, realNewkey)
+                KeyBinder.NotifyBindingChanged(ctrl.Name)
             }
         }
         KeyBinder.LastEditObject := ""
@@ -158,7 +163,7 @@ class KeyBinder {
     ; 鼠标录制热键回调
     static HandleModifyMouseHotkey(ThisHotkey) {
         pureKey := RegExReplace(ThisHotkey, "^[~*$!^+#&<>()]+")
-        KeyBinder.ModifyHook.OnEnd := (*) => KeyBinder.EndChange(KeyBinder.ModifyHook.EndMods . pureKey)
+        KeyBinder.ModifyHook.OnEnd := (ih) => KeyBinder.EndChange(ih, ih.EndMods . pureKey)
         KeyBinder.ModifyHook.Stop()
     }
 
@@ -184,7 +189,7 @@ WM_LBUTTONDOWN(wParam, lParam, msg, hwnd) {
                 return
         }
         if RegExMatch(KeyBinder.ControlObj.Name, "^Window(Custom|Slot[12])(Width|Height)$") {
-            WindowShortcutEditor.CancelRecording(true)
+            KeyBinder.CancelRecording()
             return
         }
         ; 排除非按键绑定输入框
@@ -199,7 +204,7 @@ WM_LBUTTONDOWN(wParam, lParam, msg, hwnd) {
             "RunningClientsText", 1
         )
         if nonKeybindEdits.Has(KeyBinder.ControlObj.Name) {
-            WindowShortcutEditor.CancelRecording()
+            KeyBinder.CancelRecording()
             return
         }
         ; 若为首次点击Edit控件
@@ -237,15 +242,7 @@ WM_LBUTTONDOWN(wParam, lParam, msg, hwnd) {
     }
     ; -- 点击的是其他地方 --
     else {
-        ; 如果上次点击的是edit控件
-        if(KeyBinder.LastEditObject != "") {
-            ; 将上次点击的edit控件还原至点击前的状态
-            KeyBinder.LastEditObject.Value := KeyBinder.OriginalValue
-            KeyBinder.LastEditObject := ""
-            KeyBinder.WaitingModify := false
-            ; 释放可能存在的Hook
-            KeyBinder.StopHook()
-        }
+        KeyBinder.CancelRecording(, true)
         ; 点击非Edit区域时聚焦取消按钮，取消普通Edit控件的选中状态
         if (GuiManager.MainGui != "" && hwnd = GuiManager.MainGui.Hwnd)
             GuiManager.FocusCancelButton()
@@ -264,12 +261,7 @@ WatchActiveWindow(){
     if(WinActive("ahk_id " GuiManager.MainGui.Hwnd) == 0) {
         ; 如果上次点击的是edit控件
         if(KeyBinder.LastEditObject != "") {
-            ; 将上次点击的edit控件还原至点击前的状态
-            KeyBinder.LastEditObject.Value := KeyBinder.OriginalValue
-            KeyBinder.LastEditObject := ""
-            KeyBinder.WaitingModify := false
-            ; 释放可能存在的Hook
-            KeyBinder.StopHook()
+            KeyBinder.CancelRecording()
             EventBus.Publish("KeyBindFocusCancel")
         }
     }
