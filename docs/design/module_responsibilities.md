@@ -42,7 +42,8 @@
 | `base/display_info.ahk` | 显示信息工具（`DisplayInfo`）：按窗口所在显示器读取当前刷新率（`MonitorFromWindow` → `GetMonitorInfo` → `EnumDisplaySettings`），失败回退主屏 GDI `VREFRESH`；只供游戏帧率识别使用，无状态、无业务 |
 | `base/game_target.ahk` | 「当前目标游戏窗口」的唯一 owner：`Hwnd`/`Pid`/`ExePath`/`ServerId`。未绑定客户端实例时宽松回退旧语义 `ahk_exe Arknights.exe`（决策 D2），保证升级零回归、降级不弹窗；**禁止其他模块再直接写 `"ahk_exe Arknights.exe"`**。只持有状态与查询 API，绑定/仲裁由 `core/game/game_client_registry.ahk` 驱动 |
 | `base/server_profile.ahk` | 区服元数据与识别的唯一 owner（纯数据 + 纯函数，不引用 core/ui、无副作用）。从安装目录/可执行文件推断区服并给出对应 Unity PlayerPrefs 注册表根。多区服细节见 [key_designs_hotkey.md](key_designs_hotkey.md#多区服与热路径预算) |
-| `base/unity_player_prefs.ahk` | Unity PlayerPrefs 注册表读取工具（`UnityPlayerPrefs`）：REG_BINARY hex→UTF-8 解码、按前缀枚举值名并在无匹配时回退已知全名；供 `GameKeys` 与游戏帧率识别复用 |
+| `base/unity_player_prefs.ahk` | 读取按键与帧率配置。窗口快捷键通过 SettingsService 写入启动尺寸，仅在 common_setting 值名唯一时写入。支持事务时整组提交；事务不可用时逐项比较并在写入出错时回滚。兼容路径无法完全排除其他进程并发写入，进程被强制终止时可能留下部分修改。 |
+| `base/window_size_bindings.ahk` | 编解码尺寸快捷键行、解析宽高并按工作区与宽高比校验。 |
 | `base/single_instance.ahk` | 单例识别（命名互斥体 `ArknightsFrameAssistant-Singleton`）。与可执行文件名无关（编译版/未编译版行为一致），不依赖 WMI/COM，启动早期即可安全使用。有意让新进程接管前（托盘重启/提权重启）须先 `Release()`，避免新进程被误判为重复启动 |
 | `base/i18n.ahk` + `base/locales/*.ahk` | 国际化核心（`I18n` 类）与五语言资源（`LocaleZhHans`/`LocaleZhHant`/`LocaleJaJP`/`LocaleKoKR`/`LocaleEnUS`）。详见 [i18n.md](i18n.md) |
 | `base/metrics.ahk` | UI 度量与字体（`Metrics` 类）：`FontFor(locale)` 返回各语言推荐字体，`TextWidth()` 估算文本像素宽度（供控件宽度按语言自适应） |
@@ -62,6 +63,8 @@
 
 | 模块 | 职责 |
 |------|------|
+| `core/game/window_mode.ahk` | 选择设置页使用的游戏窗口，按其显示器工作区和 DPI 校验尺寸。处理前台游戏的无边框切换、尺寸还原及失败后的窗口恢复。仅能通过注册表推测区服时，快捷键只调整窗口，不写游戏配置。 |
+| `core/game/window_transition_preview.ahk` | 在内存中保留上一帧，切换过程中用临时不透明窗口显示，完成或失焦时释放。 |
 | `core/hotkey/game_keys.ahk` | 游戏按键注册表识别 + 注入（`GameKeys` 类）。注册表读取复用 `base/unity_player_prefs.ahk`（hex 解码 + 值名查找）。详见 [key_designs_hotkey.md](key_designs_hotkey.md#gamekeys-类) |
 | `core/hotkey/hotkey_service.ahk`（`HotkeyService`） | 热键注册/注销/分组切换。`RestoreAfterSaveFailure()` 在设置保存/应用/重置失败后按持久化配置重建热键（`HotkeyState` 为否时只恢复 SwitchHotkey）；`GlobalHotkeys`（开局开关/按住开局暂停/方案切换/游戏音量）不受标签页影响、每个功能页都启用，其中 `noActivate` 动作经 `_WrapAction` 只执行不抢焦点；管理页不切组。详见 [key_designs_hotkey.md](key_designs_hotkey.md#热键注册与拦截) |
 | `core/hotkey/hotkey_actions.ahk`（`HotkeyActions`） | 热键触发后的具体功能实现（`Action*` 函数）。触控注入初始化由 `App.Bootstrap()` 调用 `HotkeyActionsStart()` 完成；所有游戏按键通过 `GameKeys.SendDown`/`SendUp`/`Tap` 发送，不再硬编码。常规作战 14 个功能带关卡守卫（`GuardInLevel`，读 `LevelDetector.IsInLevel()` 判定），拦截时经 `KeyForward` 透传原键；游戏音量三动作（`ActionVolumeUp`/`ActionVolumeDown`/`ActionVolumeMute`）调用 `VolumeController` 并以原生 ToolTip 第 2 号槽位反馈（第 1 号槽位由自定义按键编辑器占用；显示前临时切 Per-Monitor v2 DPI 上下文并恢复），不受关卡守卫限制 |
@@ -86,6 +89,7 @@
 
 | 模块 | 职责 |
 |------|------|
+| `ui/window_shortcuts.ahk` | 管理「特殊操作」右列的尺寸快捷键草稿、分页、录键及尺寸提示。 |
 | `ui/gui.ahk` | 设置窗口 GUI 全部逻辑（标签页切换、控件事件、托盘菜单）。详见 [key_designs_ui.md](key_designs_ui.md) |
 | `ui/key_bind.ahk` | 按键绑定捕获（InputHook），处理用户在设置界面的按键录制。`NotifyBindingChanged` 发布 `HotkeyBindingsChanged` 触发冲突检测刷新 |
 | `ui/custom_key_editor.ahk` | 自定义按键编辑窗口 + 坐标拾取。独立顶层 Gui（非 MainGui，KeyBinder 按键录制自动豁免）；单编辑窗口（再次打开直接切换目标行，未保存修改丢弃）；字段：命名 / 按键类型 / 按键功能（目前仅「单击」）/ 坐标（`(x, y)` 单值）；底部「删除」按钮确认后移除该行；打开期间光标在游戏客户区内（无需游戏前台）时 8ms 轮询 ToolTip 显示光标处 0-1 比例坐标，LButton 拾取（无 `~` 吞点击）**整体覆盖**坐标框并激活编辑窗口；保存时校验命名（50 字符、禁引号/反斜杠/控制字符）与「功能 + 坐标」，非法拒绝弹窗 |

@@ -67,7 +67,8 @@
 │   │   │   ├── token_protector.ahk # GitHub Token DPAPI 加密保护
 │   │   │   ├── touch_injection.ahk # Touch Injection 模拟点击
 │   │   │   ├── tray.ahk          # 托盘提示封装
-│   │   │   ├── unity_player_prefs.ahk # Unity PlayerPrefs 注册表读取
+│   │   │   ├── unity_player_prefs.ahk # 读取 Unity PlayerPrefs、保存窗口启动尺寸
+│   │   │   ├── window_size_bindings.ahk # 窗口尺寸快捷键的配置格式与校验
 │   │   │   ├── version.ahk       # 内置版本号（唯一来源）
 │   │   │   ├── version_utils.ahk # 版本/JSON 纯工具
 │   │   │   └── window.ahk        # 窗口/屏幕工具
@@ -78,6 +79,8 @@
 │   │   │   │   └── log_exporter.ahk # 诊断压缩包导出
 │   │   │   ├── game/             # 游戏客户端
 │   │   │   │   ├── game_client_registry.ahk # 游戏客户端实例注册表
+│   │   │   │   ├── window_mode.ahk # 游戏窗口切换、尺寸校验与还原
+│   │   │   │   ├── window_transition_preview.ahk # 窗口切换时的临时预览
 │   │   │   │   └── game_frame_rate.ahk # 游戏帧率自动识别
 │   │   │   ├── hotkey/           # 热键域
 │   │   │   │   ├── custom_script.ahk # 自定义按键功能引擎
@@ -109,6 +112,7 @@
 │   │       ├── custom_key_editor.ahk # 自定义按键编辑窗口
 │   │       ├── gui.ahk           # 设置窗口 GUI
 │   │       ├── key_bind.ahk      # 按键绑定捕获（InputHook）
+│   │       ├── window_shortcuts.ahk # 窗口尺寸快捷键分页编辑器
 │   │       ├── status_bar.ahk    # 底部模拟状态栏
 │   │       └── updater_ui.ahk    # 更新 UI（对话框）
 │   └── resources/                # 运行时资源
