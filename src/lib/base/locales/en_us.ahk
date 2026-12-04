@@ -487,7 +487,6 @@ class LocaleEnUS {
         "最近窗口：{1}", "Last window: {1}",
         "尚未读取", "Not available yet",
         "游戏未接受目标窗口尺寸。", "The game did not accept the requested window size.",
-        "未能确认当前客户端的分辨率配置。", "Could not identify the resolution settings for this client.",
         "游戏配置已变化，请重试。", "The game settings changed. Please try again.",
         "「启用/禁用热键」的快捷键：点击输入框修改，BACKSPACE/DELETE 清除", "Hotkey toggle shortcut: click the field to rebind, BACKSPACE/DELETE to clear",
         "保存全部修改并关闭设置窗口", "Save all changes and close the settings window",

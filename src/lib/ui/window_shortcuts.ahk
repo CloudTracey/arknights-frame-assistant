@@ -2,7 +2,7 @@
 class WindowShortcutEditor {
     static Rows := []
     static Page := 1
-    static _Rendering := false
+    static Rendering := false
 
     static Create(g, controls, y) {
         line := Theme.Add(g, "Text", "x352 y" y " w338 h1 BackgroundBorder")
@@ -56,7 +56,7 @@ class WindowShortcutEditor {
         if IsObject(KeyBinder.LastEditObject) && RegExMatch(KeyBinder.LastEditObject.Name, "^WindowSlot[12]Key$")
             this.CancelRecording()
         g := GuiManager.MainGui, pages := Ceil(this.Rows.Length/2)
-        this._Rendering := true
+        this.Rendering := true
         try {
             loop 2 {
                 i := this._Index(A_Index), prefix := "WindowSlot" A_Index
@@ -93,7 +93,7 @@ class WindowShortcutEditor {
             this.MarkConflicts(GuiManager._PrevConflictedControls)
             this.MarkSizeProblems(limits ?? GameWindowMode.EditorLimits())
         } finally {
-            this._Rendering := false
+            this.Rendering := false
         }
     }
 
@@ -152,7 +152,7 @@ class WindowShortcutEditor {
     }
 
     static _TargetChanged(slot, ctrl, *) {
-        if this._Rendering
+        if this.Rendering
             return
         row := this.Rows[this._Index(slot)]
         row.target := WindowSizeBindings.Targets[ctrl.Value]
@@ -163,7 +163,7 @@ class WindowShortcutEditor {
     }
 
     static _SizeChanged(slot, *) {
-        if this._Rendering
+        if this.Rendering
             return
         g := GuiManager.MainGui, prefix := "WindowSlot" slot
         width := g[prefix "Width"].Value, height := g[prefix "Height"].Value

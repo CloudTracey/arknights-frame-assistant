@@ -1,10 +1,10 @@
 ; == 游戏窗口模式 ==
 class GameWindowMode {
     static Presets := WindowSizeBindings.Presets
-    static _Windows := Map()
-    static _Recent := ""
-    static _Busy := false
-    static _Watching := false
+    static WindowSnapshots := Map()
+    static RecentWindowSize := ""
+    static Switching := false
+    static WatchingClients := false
     static FRAME := 0x00CF0000
     static EDGES := 0x00020301
     static POPUP := 0x80000000
@@ -43,16 +43,6 @@ class GameWindowMode {
         return (s.style & 0x00C40000) != 0
     }
 
-    static _GameWindow() {
-        hwnd := GameTarget.Hwnd()
-        if !hwnd {
-            clients := GameClientRegistry.GetClients()
-            if clients.Length = 1
-                hwnd := clients[1].hwnd
-        }
-        return hwnd
-    }
-
     static _FrameAtDpi(dpi, normal := 0) {
         framed := IsObject(normal) && this._Framed(normal)
         if framed && (!normal.HasOwnProp("basis") || normal.basis.dpi = dpi) {
@@ -80,19 +70,21 @@ class GameWindowMode {
         ctx := 0
         try {
             ctx := DllCall("SetThreadDpiAwarenessContext", "Ptr", -4, "Ptr")
-            hwnd := this._GameWindow(), normal := 0
+            hwnd := GameClientRegistry.GetSettingsHwnd(), normal := 0
             current := 0
             if hwnd && !DllCall("IsIconic", "Ptr", hwnd) {
                 current := this._Read(hwnd), normal := current
-                if !this._Framed(current) && this._Windows.Has(hwnd)
-                    normal := this._Windows[hwnd].original
-            } else if !hwnd
+                if !this._Framed(current) && this.WindowSnapshots.Has(hwnd)
+                    normal := this.WindowSnapshots[hwnd].original
+            } else if !hwnd && GameClientRegistry.HasClients()
+                return {limits:0, recent:""}
+            else if !hwnd
                 hwnd := WinExist("A")
             limits := this._Limits(this._Monitor(hwnd), normal), recent := ""
             if readRecent {
-                if !this._Busy && IsObject(current) && this._Framed(current) && WindowSizeBindings.Fits([current.client.w,current.client.h], limits)
-                    this._Recent := current.client.w "x" current.client.h
-                recent := StrLen(this._Recent) ? this._Recent : Config.GetImportant("WindowLastSize")
+                if !this.Switching && IsObject(current) && this._Framed(current) && WindowSizeBindings.Fits([current.client.w,current.client.h], limits)
+                    this.RecentWindowSize := current.client.w "x" current.client.h
+                recent := StrLen(this.RecentWindowSize) ? this.RecentWindowSize : Config.GetImportant("WindowLastSize")
                 if !WindowSizeBindings.Fits(WindowSizeBindings.Dimensions(recent), limits)
                     recent := ""
             }
@@ -286,9 +278,9 @@ class GameWindowMode {
     }
 
     static _SafeSize(root, limits) {
-        fromGame := [RegRead(root, "Screenmanager Resolution Window Width_h2524650974", 0),
-            RegRead(root, "Screenmanager Resolution Window Height_h1684712807", 0)]
-        for size in [WindowSizeBindings.Dimensions(this._Recent), WindowSizeBindings.Dimensions(Config.ReadImportantFromIni("WindowLastSize")),
+        fromGame := StrLen(root) ? [RegRead(root, "Screenmanager Resolution Window Width_h2524650974", 0),
+            RegRead(root, "Screenmanager Resolution Window Height_h1684712807", 0)] : 0
+        for size in [WindowSizeBindings.Dimensions(this.RecentWindowSize), WindowSizeBindings.Dimensions(Config.ReadImportantFromIni("WindowLastSize")),
             fromGame, this.Presets[2], this.Presets[1], [640,480]] {
             if WindowSizeBindings.Fits(size, limits)
                 return size
@@ -322,27 +314,25 @@ class GameWindowMode {
     }
 
     static _Change(action, requested := 0) {
-        if this._Busy || !GameTarget.IsForegroundCached()
+        if this.Switching || !GameTarget.IsForegroundCached()
             return
-        this._Busy := true
+        this.Switching := true
         hwnd := GameTarget.Hwnd(), pid := GameTarget.Pid(), preview := 0, dpi := 0
         try {
             dpi := DllCall("SetThreadDpiAwarenessContext", "Ptr", -4, "Ptr")
-            if !this._Watching {
+            if !this.WatchingClients {
                 EventBus.Subscribe("GameClientsChanged", ObjBindMethod(this, "_CleanClosed"))
-                this._Watching := true
+                this.WatchingClients := true
             }
             this._CleanClosed()
             before := this._Read(hwnd), mon := this._Monitor(hwnd)
             before.basis := mon
             framed := this._Framed(before), full := action = "toggle" ? framed : action = "full"
-            nativeStart := !framed && !this._Windows.Has(hwnd)
+            nativeStart := !framed && !this.WindowSnapshots.Has(hwnd)
             root := this._RegistryRoot(pid)
-            if !StrLen(root)
-                throw Error(I18n.T("未能确认当前客户端的分辨率配置。"))
             if before.client.w < 1 || before.client.h < 1 || DllCall("IsIconic", "Ptr", hwnd)
                 return
-            original := framed ? before : (nativeStart ? 0 : this._NormalAtMonitor(this._Windows[hwnd].original, mon))
+            original := framed ? before : (nativeStart ? 0 : this._NormalAtMonitor(this.WindowSnapshots[hwnd].original, mon))
             limits := this._Limits(mon, original)
             if IsObject(requested) && !WindowSizeBindings.Fits(requested, limits)
                 throw ValueError("快捷键目标不在当前显示器的可用尺寸范围内")
@@ -364,7 +354,6 @@ class GameWindowMode {
                 startupClient := target.client
             }
             move := !this._AtTarget(before, target)
-            UnityPlayerPrefs.PrepareWindowedDisplay(root, startupClient)
             if move && (full || this._Same(before.client, mon.full))
                 preview := WindowTransitionPreview.Freeze(hwnd, before.client, mon.full)
             try {
@@ -372,8 +361,10 @@ class GameWindowMode {
                     this._Switch(hwnd, pid, target, full, nativeStart)
                 if !WinExist("ahk_id " hwnd " ahk_pid " pid)
                     throw TargetError()
-                changes := UnityPlayerPrefs.PrepareWindowedDisplay(root, startupClient)
-                SettingsService.WriteGameWindowMode(root, changes)
+                if StrLen(root)
+                    SettingsService.WriteGameWindowMode(root, startupClient)
+                else
+                    Logger.Warn("WindowMode", "无法确认客户端配置路径，仅切换当前窗口")
             } catch Error as e {
                 if move && WinExist("ahk_id " hwnd " ahk_pid " pid) {
                     safeBefore := framed ? validOriginal : this._Same(before.outer, mon.full)
@@ -381,18 +372,18 @@ class GameWindowMode {
                     catch Error as rollbackError {
                         Logger.Warn("WindowMode", "窗口回滚失败：" rollbackError.Message)
                         if full && framed
-                            this._Windows[hwnd] := {pid:pid, original:original}
+                            this.WindowSnapshots[hwnd] := {pid:pid, original:original}
                     }
                 }
                 throw e
             }
             if full && framed
-                this._Windows[hwnd] := {pid:pid, original:original}
-            else if !full && this._Windows.Has(hwnd)
-                this._Windows.Delete(hwnd)
-            this._Recent := startupClient.w "x" startupClient.h
-            if (Config.ReadImportantFromIni("WindowLastSize") != this._Recent) {
-                save := SettingsService.UpdatePersistedValue("WindowLastSize", this._Recent)
+                this.WindowSnapshots[hwnd] := {pid:pid, original:original}
+            else if !full && this.WindowSnapshots.Has(hwnd)
+                this.WindowSnapshots.Delete(hwnd)
+            this.RecentWindowSize := startupClient.w "x" startupClient.h
+            if (Config.ReadImportantFromIni("WindowLastSize") != this.RecentWindowSize) {
+                save := SettingsService.UpdatePersistedValue("WindowLastSize", this.RecentWindowSize)
                 if !save.success
                     Logger.Warn("WindowMode", "最近窗口尺寸未写入 INI：" save.message)
             }
@@ -404,7 +395,7 @@ class GameWindowMode {
                 if IsObject(preview)
                     preview.Hide()
             } finally {
-                this._Busy := false
+                this.Switching := false
                 if dpi
                     DllCall("SetThreadDpiAwarenessContext", "Ptr", dpi, "Ptr")
             }
@@ -412,11 +403,11 @@ class GameWindowMode {
     }
 
     static _CleanClosed(*) {
-        for hwnd, entry in this._Windows.Clone() {
+        for hwnd, entry in this.WindowSnapshots.Clone() {
             pid := 0
             DllCall("GetWindowThreadProcessId", "Ptr", hwnd, "UInt*", &pid)
             if pid != entry.pid
-                this._Windows.Delete(hwnd)
+                this.WindowSnapshots.Delete(hwnd)
         }
     }
 }

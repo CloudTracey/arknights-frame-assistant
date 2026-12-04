@@ -46,10 +46,10 @@ class GuiManager {
     static QuickControls := [] ; 快捷操作相关控件
     static StrongHoldProtocolControls := [] ; 卫戍协议相关控件
     static SpecialOpsControls := []   ; 特殊操作相关控件
-    static _WindowSizeTimer := ""
-    static _WindowSizeChoice := 1
-    static _DisplayedRecentSize := ""
-    static _WindowLimitSignature := ""
+    static WindowSizeTimer := ""
+    static WindowSizeChoice := 1
+    static DisplayedRecentSize := ""
+    static WindowLimitSignature := ""
     static OtherSettingsControls := [] ; 其他设置相关控件
     static NavItems := []              ; 左侧导航项 Text 控件列表
     static NavIndicators := []        ; 每个导航项的竖线指示器
@@ -1070,7 +1070,7 @@ class GuiManager {
         width.OnEvent("Change", (*) => this.TrackChange("WindowCustomWidth"))
         height.OnEvent("Change", (*) => this.TrackChange("WindowCustomHeight"))
         this.SpecialOpsControls.Push(sep, title, label, key, recent, pin, select, width, cross, height)
-        this._WindowSizeChoice := select.Value
+        this.WindowSizeChoice := select.Value
         WindowShortcutEditor.Create(g, this.SpecialOpsControls, y)
     }
 
@@ -1084,7 +1084,7 @@ class GuiManager {
 
     static _ToggleWindowPin() {
         pinned := Config.GetImportant("WindowPinnedSize")
-        value := StrLen(pinned) ? "" : this._DisplayedRecentSize
+        value := StrLen(pinned) ? "" : this.DisplayedRecentSize
         if !StrLen(pinned) && !IsObject(WindowSizeBindings.Dimensions(value))
             return
         if !StrLen(pinned) {
@@ -1098,7 +1098,7 @@ class GuiManager {
     }
 
     static _OnWindowSizeMode() {
-        mode := this.MainGui["WindowSizeMode"].Value, previous := this._WindowSizeChoice
+        mode := this.MainGui["WindowSizeMode"].Value, previous := this.WindowSizeChoice
         snapshot := GameWindowMode.EditorSnapshot()
         if mode = 5 && previous != 5 {
             size := WindowSizeBindings.Dimensions(snapshot.recent)
@@ -1115,7 +1115,7 @@ class GuiManager {
         if !IsSet(snapshot)
             snapshot := GameWindowMode.EditorSnapshot()
         mode := this.MainGui["WindowSizeMode"].Value
-        this._WindowSizeChoice := mode
+        this.WindowSizeChoice := mode
         showCustom := this.CurrentTab = "specialOps" && mode = 5
         for name in ["WindowCustomWidth", "WindowSizeCross", "WindowCustomHeight"] {
             ctrl := this.MainGui[name]
@@ -1123,7 +1123,7 @@ class GuiManager {
                 ctrl.Visible := showCustom
         }
         size := snapshot.recent
-        this._DisplayedRecentSize := size
+        this.DisplayedRecentSize := size
         pinned := Config.GetImportant("WindowPinnedSize")
         label := StrLen(pinned) ? I18n.T("已固定：{1}", StrReplace(pinned, "x", " × "))
             : I18n.T("最近窗口：{1}", StrLen(size) ? StrReplace(size, "x", " × ") : I18n.T("尚未读取"))
@@ -1138,10 +1138,10 @@ class GuiManager {
     }
 
     static _WatchWindowSize(redrawShortcuts := false) {
-        if !IsObject(this._WindowSizeTimer)
-            this._WindowSizeTimer := ObjBindMethod(GuiManager, "_WatchWindowSize")
+        if !IsObject(this.WindowSizeTimer)
+            this.WindowSizeTimer := ObjBindMethod(GuiManager, "_WatchWindowSize")
         if this.CurrentTab != "specialOps" || !IsObject(this.MainGui) || !DllCall("IsWindowVisible", "Ptr", this.MainGui.Hwnd) {
-            SetTimer(this._WindowSizeTimer, 0)
+            SetTimer(this.WindowSizeTimer, 0)
             return
         }
         snapshot := GameWindowMode.EditorSnapshot()
@@ -1150,11 +1150,11 @@ class GuiManager {
         if redrawShortcuts
             WindowShortcutEditor.Render(l)
         signature := IsObject(l) ? l.minW "|" l.maxW "|" l.minH "|" l.maxH "|" l.minRatio "|" l.maxRatio : ""
-        if signature != this._WindowLimitSignature {
-            this._WindowLimitSignature := signature
+        if signature != this.WindowLimitSignature {
+            this.WindowLimitSignature := signature
             this.UpdateSaveButtonState(l)
         }
-        SetTimer(this._WindowSizeTimer, 500)
+        SetTimer(this.WindowSizeTimer, 500)
     }
 
     ; 内部：更新热键控件值（从配置）

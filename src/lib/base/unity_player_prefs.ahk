@@ -4,78 +4,100 @@
 
 class UnityPlayerPrefs {
     ; display_meta_table.resolutionSettingList 的游戏窗口预设，与 AFA 的快捷选项独立。
-    static _WindowPresets := Map(
+    static WindowPresets := Map(
         "640x480", 1, "720x480", 1, "800x600", 1, "1024x768", 1, "1152x864", 1,
         "1176x664", 1, "1280x720", 1, "1280x768", 1, "1280x800", 1, "1280x960", 1,
         "1360x768", 1, "1440x1080", 1, "1600x900", 1, "1600x1024", 1, "1600x1200", 1,
         "1680x1050", 1, "1920x1080", 1, "1920x1200", 1, "2048x1080", 1, "2560x1440", 1,
         "3840x2160", 1)
-    static _Missing := {}
-
-    static _Utf8Hex(text) {
-        buf := Buffer(StrPut(text, "UTF-8"))
-        StrPut(text, buf, "UTF-8")
-        result := ""
-        loop buf.Size - 1
-            result .= Format("{:02X}", NumGet(buf, A_Index-1, "UChar"))
-        return result
-    }
-
-    ; 只替换分辨率对象内的四个数值；保留其他 JSON 字节及末尾的 NUL。
-    static _DisplayBlob(hex, client) {
-        data := this.DecodeHexUtf8(hex)
+    ; 只替换分辨率对象，保留 JSON 的其他字节和末尾的 NUL。
+    static _DisplayBlob(raw, client) {
+        if !IsObject(raw) || !raw.Size
+            throw ValueError("缺少游戏分辨率配置")
+        data := StrGet(raw, raw.Size, "UTF-8")
         pattern := '"resolutionSetting"\s*:\s*\{[^{}]*\}'
         if !RegExMatch(data, pattern, &m) || RegExMatch(data, pattern,, m.Pos + m.Len)
             throw ValueError("resolutionSetting 对象缺失或不唯一")
-        block := m[0], updated := block
+        updated := m[0]
         for field, value in Map("width", client.w, "height", client.h, "isFullScreen", 0, "isBorderless", 0) {
             keyPattern := '"' field '"\s*:\s*(-?\d+)(?=\s*[,}])'
             if !RegExMatch(updated, keyPattern, &part) || RegExMatch(updated, keyPattern,, part.Pos + part.Len)
                 throw ValueError("resolutionSetting 字段缺失或重复：" field)
             updated := SubStr(updated, 1, part.Pos(1)-1) value SubStr(updated, part.Pos(1)+part.Len(1))
         }
-        ; 在字节边界定位，避免 HEX 文本奇数半字节匹配。
-        old := this._Utf8Hex(block)
-        pos := InStr(hex, old, false)
-        if !Mod(pos, 2) || InStr(hex, old, false, pos+StrLen(old))
+
+        start := StrPut(SubStr(data, 1, m.Pos-1), "UTF-8")-1
+        old := Buffer(StrPut(m[0], "UTF-8")), oldLen := StrPut(m[0], old, "UTF-8")-1
+        tail := start+oldLen
+        if tail > raw.Size || DllCall("msvcrt\memcmp", "Ptr", raw.Ptr+start, "Ptr", old, "UPtr", oldLen, "Int")
             throw ValueError("resolutionSetting 字节位置无法确认")
-        return SubStr(hex, 1, pos-1) this._Utf8Hex(updated) SubStr(hex, pos+StrLen(old))
+        replacement := Buffer(StrPut(updated, "UTF-8")), newLen := StrPut(updated, replacement, "UTF-8")-1
+        out := Buffer(raw.Size-oldLen+newLen)
+        DllCall("ntdll\RtlMoveMemory", "Ptr", out, "Ptr", raw, "UPtr", start)
+        DllCall("ntdll\RtlMoveMemory", "Ptr", out.Ptr+start, "Ptr", replacement, "UPtr", newLen)
+        DllCall("ntdll\RtlMoveMemory", "Ptr", out.Ptr+start+newLen, "Ptr", raw.Ptr+tail, "UPtr", raw.Size-tail)
+        return out
     }
 
-    static _ReadDisplay(root, name, kind) {
-        value := RegRead(root, name, this._Missing)
-        if IsObject(value)
-            return value
-        if kind = "REG_DWORD" {
-            if Type(value) != "Integer"
-                throw ValueError("分辨率项类型异常：" name)
-        } else {
-            ; REG_BINARY 的返回值同 REG_SZ 一样是字符串，须另行核对注册表类型。
-            Loop Reg, root, "V" {
-                if A_LoopRegName = name {
-                    if A_LoopRegType = kind
-                        return value
-                    throw ValueError("分辨率项类型异常：" name)
-                }
+    static _DisplayName(key) {
+        name := "", buf := Buffer(32768) ; 注册表值名最多 16383 个 UTF-16 字符。
+        loop {
+            chars := buf.Size//2
+            rc := DllCall("Advapi32\RegEnumValueW", "Ptr", key, "UInt", A_Index-1, "Ptr", buf,
+                "UInt*", &chars, "Ptr", 0, "Ptr", 0, "Ptr", 0, "Ptr", 0)
+            if rc = 259 ; ERROR_NO_MORE_ITEMS
+                break
+            if rc
+                throw OSError(rc)
+            candidate := StrGet(buf, chars, "UTF-16")
+            if InStr(candidate, "common_setting_") = 1 {
+                if StrLen(name)
+                    throw ValueError("common_setting 配置项不唯一")
+                name := candidate
             }
-            throw Error(I18n.T("游戏配置已变化，请重试。"))
         }
-        return value
+        if !StrLen(name)
+            throw ValueError("未找到 common_setting 配置项")
+        return name
     }
 
-    static PrepareWindowedDisplay(root, client) {
-        name := "common_setting_h2012961537"
-        blob := this._ReadDisplay(root, name, "REG_BINARY")
-        if IsObject(blob) {
-            names := this.FindValueNames(root, "common_setting_")
-            if names.Length != 1
-                throw ValueError("找不到唯一的 common_setting 键：" root)
-            name := names[1], blob := this._ReadDisplay(root, name, "REG_BINARY")
-            if IsObject(blob)
-                throw Error(I18n.T("游戏配置已变化，请重试。"))
-        }
+    static _ReadValue(key, name, kind) {
+        length := 0, actualKind := 0
+        rc := DllCall("Advapi32\RegQueryValueExW", "Ptr", key, "Str", name, "Ptr", 0, "UInt*", &actualKind, "Ptr", 0, "UInt*", &length)
+        if rc = 2 ; ERROR_FILE_NOT_FOUND
+            return 0
+        if rc
+            throw OSError(rc)
+        data := Buffer(length)
+        rc := DllCall("Advapi32\RegQueryValueExW", "Ptr", key, "Str", name, "Ptr", 0, "UInt*", &actualKind, "Ptr", data, "UInt*", &length)
+        if rc
+            throw OSError(rc)
+        if length > data.Size || actualKind != kind || (kind = 4 && length != 4)
+            throw ValueError("分辨率项类型异常：" name)
+        data.Size := length
+        return data
+    }
+
+    static _EqualValue(a, b) {
+        if !IsObject(a) || !IsObject(b)
+            return !IsObject(a) && !IsObject(b)
+        return a.Size = b.Size && !DllCall("msvcrt\memcmp", "Ptr", a, "Ptr", b, "UPtr", a.Size, "Int")
+    }
+
+    static _SetValue(key, item, data) {
+        if IsObject(data)
+            rc := DllCall("Advapi32\RegSetValueExW", "Ptr", key, "Str", item.name, "UInt", 0, "UInt", item.kind,
+                "Ptr", data, "UInt", data.Size)
+        else
+            rc := DllCall("Advapi32\RegDeleteValueW", "Ptr", key, "Str", item.name)
+        if rc
+            throw OSError(rc)
+    }
+
+    static _WriteWindowed(key, client, transacted) {
+        name := this._DisplayName(key), blob := this._ReadValue(key, name, 3)
         updated := this._DisplayBlob(blob, client)
-        preset := this._WindowPresets.Has(client.w "x" client.h)
+        preset := this.WindowPresets.Has(client.w "x" client.h)
         values := Map("Screenmanager Fullscreen mode_h3630240806", 3,
             "Screenmanager Resolution Use Native_h1405027254", 0,
             "Screenmanager Resolution Width_h182942802", client.w,
@@ -83,41 +105,73 @@ class UnityPlayerPrefs {
             "Screenmanager Resolution Window Width_h2524650974", client.w,
             "Screenmanager Resolution Window Height_h1684712807", client.h,
             "Screenmanager Window Drag Resized_h3884422640", preset ? 0 : 1)
-        changes := []
-        for key, value in values {
-            old := this._ReadDisplay(root, key, "REG_DWORD")
-            if IsObject(old) || old != value
-                changes.Push({key:key, kind:"REG_DWORD", old:old, value:value})
+        items := []
+        for valueName, number in values {
+            data := Buffer(4), NumPut("UInt", number, data)
+            items.Push({name:valueName, kind:4, old:this._ReadValue(key, valueName, 4), value:data})
         }
-        if StrCompare(blob, updated, false)
-            changes.Push({key:name, kind:"REG_BINARY", old:blob, value:updated})
-        return changes
-    }
-
-    static CommitDisplay(root, changes) {
+        items.Push({name:name, kind:3, old:blob, value:updated})
         done := []
         try {
-            for item in changes {
-                if !(this._ReadDisplay(root, item.key, item.kind) == item.old)
-                    throw Error(I18n.T("游戏配置已变化，请重试。"))
-                RegWrite(item.value, item.kind, root, item.key)
-                done.Push(item)
+            for item in items {
+                if !transacted {
+                    if item.kind = 3 && this._DisplayName(key) != name
+                        throw Error(I18n.T("游戏配置已变化，请重试。"))
+                    if !this._EqualValue(this._ReadValue(key, item.name, item.kind), item.old)
+                        throw Error(I18n.T("游戏配置已变化，请重试。"))
+                }
+                if this._EqualValue(item.value, item.old)
+                    continue
+                this._SetValue(key, item, item.value)
+                if !transacted
+                    done.Push(item)
             }
         } catch Error as e {
             while done.Length {
                 item := done.Pop()
                 try {
-                    if this._ReadDisplay(root, item.key, item.kind) == item.value {
-                        if IsObject(item.old)
-                            RegDelete(root, item.key)
-                        else
-                            RegWrite(item.old, item.kind, root, item.key)
-                    }
+                    if this._EqualValue(this._ReadValue(key, item.name, item.kind), item.value)
+                        this._SetValue(key, item, item.old)
                 } catch Error as rollbackError {
-                    Logger.Error("WindowMode", "回滚失败：" item.key "：" rollbackError.Message)
+                    Logger.Error("WindowMode", "回滚失败：" item.name "：" rollbackError.Message)
                 }
             }
             throw e
+        }
+    }
+
+    static CommitDisplay(root, client) {
+        static reportedFallback := false
+        if InStr(root, "HKCU\Software\") != 1
+            throw ValueError("无法确认游戏配置路径")
+        subkey := SubStr(root, 6), key := 0, hkcu := -2147483647
+        tx := DllCall("KtmW32\CreateTransaction", "Ptr", 0, "Ptr", 0, "UInt", 0, "UInt", 0,
+            "UInt", 0, "UInt", 0, "Ptr", 0, "Ptr")
+        try {
+            if tx = -1
+                rc := A_LastError
+            else
+                rc := DllCall("Advapi32\RegOpenKeyTransactedW", "Ptr", hkcu, "Str", subkey, "UInt", 0, "UInt", 3,
+                    "Ptr*", &key, "Ptr", tx, "Ptr", 0)
+            transacted := rc = 0
+            ; 不支持事务或当前配置单元没有活动资源管理器时，保留逐项复核与回滚。
+            if rc = 50 || rc = 120 || rc = 6801 {
+                if !reportedFallback {
+                    Logger.Info("WindowMode", "当前配置单元不支持注册表事务，使用逐项校验与回滚。错误码=" rc)
+                    reportedFallback := true
+                }
+                rc := DllCall("Advapi32\RegOpenKeyExW", "Ptr", hkcu, "Str", subkey, "UInt", 0, "UInt", 3, "Ptr*", &key)
+            }
+            if rc
+                throw OSError(rc)
+            this._WriteWindowed(key, client, transacted)
+            if transacted && !DllCall("KtmW32\CommitTransaction", "Ptr", tx)
+                throw OSError()
+        } finally {
+            if key
+                DllCall("Advapi32\RegCloseKey", "Ptr", key)
+            if tx != -1
+                DllCall("CloseHandle", "Ptr", tx)
         }
     }
 

@@ -2,8 +2,8 @@
 ; 配置写入唯一入口（单键写口 UpdatePersistedValue），负责配置加载/保存/应用/重置的编排。
 
 class SettingsService {
-    static WriteGameWindowMode(root, changes) {
-        UnityPlayerPrefs.CommitDisplay(root, changes)
+    static WriteGameWindowMode(root, client) {
+        UnityPlayerPrefs.CommitDisplay(root, client)
     }
     static Init() {
         EventBus.Subscribe("SettingsSaveRequested", (*) => this.Save())

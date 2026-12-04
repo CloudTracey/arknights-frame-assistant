@@ -239,7 +239,7 @@ class HotkeyService {
 
     static ActiveHotkeys := Map()
 
-    static _WindowRegistrations := Map()
+    static WindowRegistrations := Map()
 
     static _WindowContext(hotkeyName) {
         return GameTarget.IsForegroundCached()
@@ -261,7 +261,7 @@ class HotkeyService {
             for binding in bindings {
                 if !StrLen(binding.key)
                     continue
-                try this._RegisterOne(binding.key, {Fn:binding.fn, NoActivate:true}, pattern, this._WindowRegistrations)
+                try this._RegisterOne(binding.key, {Fn:binding.fn, NoActivate:true}, pattern, this.WindowRegistrations)
                 catch Error as e
                     Logger.Error("WindowMode", "注册热键失败：" binding.key " - " e.Message)
             }
@@ -271,13 +271,13 @@ class HotkeyService {
     }
 
     static _DisableWindowBindings() {
-        if !this._WindowRegistrations.Count
+        if !this.WindowRegistrations.Count
             return
         HotIf(HotkeyService.WindowContext)
         try {
-            for reg in this._WindowRegistrations
+            for reg in this.WindowRegistrations
                 try Hotkey(reg, , "Off")
-            this._WindowRegistrations.Clear()
+            this.WindowRegistrations.Clear()
         } finally {
             HotIf
         }
@@ -417,7 +417,6 @@ class HotkeyService {
 
     ; 禁用指定组的热键：直接按 ActiveHotkeys（注册表本身）注销，避免注销条件与注册条件不对称
     static DisableGroup(groupMap) {
-        this._DisableWindowBindings()
         HotIf(HotkeyContext)
         for reg, _ in this.ActiveHotkeys
             try Hotkey(reg, , "Off")

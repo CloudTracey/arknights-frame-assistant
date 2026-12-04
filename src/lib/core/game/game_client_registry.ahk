@@ -8,7 +8,7 @@ class GameClientRegistry {
     static Clients := Map()
     static ClientList := []
     static ForegroundPid := 0
-    static _LastForegroundPid := 0
+    static LastActiveClient := ""
     static _LastClientsSignature := ""
     static _Initialized := false
     static _RefreshScheduled := false
@@ -54,6 +54,24 @@ class GameClientRegistry {
     ; 当前前台客户端
     static GetForegroundClient() {
         return this.GetByPid(this.ForegroundPid)
+    }
+
+    ; 设置页优先沿用最近在前台使用的游戏。首次打开时取最靠前的游戏窗口。
+    static GetSettingsHwnd() {
+        if IsObject(this.LastActiveClient) {
+            client := this.GetByPid(this.LastActiveClient.pid)
+            if IsObject(client) && client.hwnd = this.LastActiveClient.hwnd
+                return client.hwnd
+        }
+        if this.ClientList.Length = 1
+            return this.ClientList[1].hwnd
+        if this.ClientList.Length > 1 {
+            for hwnd in WinGetList(GameTarget.WinTitle()) {
+                if IsObject(this.GetByHwnd(hwnd))
+                    return hwnd
+            }
+        }
+        return 0
     }
 
     ; 当前前台区服 id
@@ -151,6 +169,7 @@ class GameClientRegistry {
 
         if (client != "") {
             this.ForegroundPid := client.pid
+            this.LastActiveClient := client
             GameTarget.Bind(client.hwnd, client.pid, client.exePath, client.serverId)
         } else {
             this.ForegroundPid := 0

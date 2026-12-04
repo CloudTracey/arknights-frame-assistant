@@ -1,5 +1,6 @@
 ; == 窗口切换期间保持上一帧，图像仅驻留在内存 ==
 class WindowTransitionPreview {
+    static ULW_OPAQUE := 0x4
     static Freeze(hwnd, source, rect) {
         if DllCall("GetForegroundWindow", "Ptr") != hwnd || source.w < 1 || source.h < 1
             return 0
@@ -42,7 +43,7 @@ class WindowTransitionPreview {
             flag := Buffer(4), NumPut("Int", 1, flag)
             DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", id, "UInt", 3, "Ptr", flag, "UInt", 4)
             if !DllCall("UpdateLayeredWindow", "Ptr", id, "Ptr", screen, "Ptr", pos, "Ptr", sz,
-                "Ptr", dc, "Ptr", origin, "UInt", 0, "Ptr", 0, "UInt", 4)
+                "Ptr", dc, "Ptr", origin, "UInt", 0, "Ptr", 0, "UInt", this.ULW_OPAQUE)
                 throw OSError()
             if DllCall("GetForegroundWindow", "Ptr") != hwnd {
                 p.Hide()
