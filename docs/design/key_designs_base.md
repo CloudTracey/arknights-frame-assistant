@@ -16,6 +16,8 @@
 
 双轨滚动存储，普通日志（`afa-*.log`）保留 15 MiB，关键日志 WARN/ERROR（`critical-*.log`）单独保留 5 MiB，总容量 20 MiB，存储于 `%AppData%\ArknightsFrameAssistant\PC\logs\`。按会话隔离（文件名含时间戳+PID+tick，即 `afa-{timestamp}-{pid}-{tick}.log`），支持 7 天过期清理和容量驱动的分段轮换。`RegisterSecret(value)` 注册敏感值，`_BuildLine` 自动调用 `Redact` 脱敏。启动时检测上一会话是否异常退出（无 Shutdown 标记的上一会话日志文件受保护不被清理），并挂全局未处理异常回调。所有模块通过 `Logger.Info`/`Warn`/`Error`/`Debug`/`Exception` 写日志。
 
+**级别选择**：`Warn`/`Error` 会连同最近 100 行上下文一起抄进 critical 文件，因此只有「需要排查的故障」才用它们；**系统版本低于属性的官方支持起点、系统未提供可选能力（如视觉主题）等可预期回退一律用 `Info`**（见 `Theme._SupportsDwmAttribute`/`Theme._IsDwmProbeOnLegacySystem` 与 `Theme._InfoOnce`），否则每次触发都会成倍放大 critical 文件，真正的问题被淹没；游戏未运行/未安装同样按预期状态处理（`GameFrameRate` 的 `expected` 标记、`SafePixelSearch` 的 60 秒节流）。
+
 **退出回调有顺序依赖**：`Theme.Stop` 以 `OnExit(callback, -1)` 注册（优先级更低，先执行），`main.ahk` 的 `HandleAfaExit`/`Logger.HandleExit` 负责写 `[Shutdown]` 标记——若把写标记的回调排到 `Theme.Stop` 之前，标记会在主题清理前落盘，异常退出检测（下一会话据此判定上次是否正常退出）就失去意义。
 
 **DEBUG 不落盘**（v2.1.1+）：`Logger.Debug` 只走 `OutputDebug` 与实时调试控制台，不写日志文件、也不进 `RecentLines`（因此不会出现在 WARN/ERROR 的 critical 上下文里）；`DebugEnabled`（Important）仅控制实时调试控制台显示。需要留在日志文件里的信息（动作执行、透传配对、识别判定、更新报文等）一律用 `Info`/`Warn`/`Error` 记录，`Debug` 只留给"盯着控制台时才关心"的高频明细。
