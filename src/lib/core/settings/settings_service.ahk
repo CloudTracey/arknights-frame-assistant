@@ -131,6 +131,20 @@ class SettingsService {
         result := MessageBox.Confirm(I18n.T("  确定重置*所有*非自定义按键为默认设置吗 ？"), I18n.T("重置按键设置"))
         if (result != "Yes")
             return
+        ; 重置只写内置热键和总开关键，其余绑定按已保存值预检。
+        customHotkeys := Config.ReadCustomHotkeys()
+        conflicts := HotkeyConflictValidator.FindAll(HotkeySchema.GetDefaultHotkeys(),
+            Map("SwitchHotkey", Config.DefaultSwitchHotkey), customHotkeys, Config.ReadImportantFromIni("WindowQuickLayout"))
+        if conflicts.HasConflicts {
+            message := I18n.T("请先更改以下冲突按键并应用，再重置按键。")
+            for item in conflicts.Items {
+                first := HotkeyConflictValidator.GetDisplayName(item.FirstControl, customHotkeys)
+                second := HotkeyConflictValidator.GetDisplayName(item.SecondControl, customHotkeys)
+                message .= "`n" item.Key "  " first " ↔ " second
+            }
+            MessageBox.Warning(message, I18n.T("重置按键设置"))
+            return
+        }
         EventBus.Publish("HotkeyOff")        ; Legacy
         EventBus.Publish("UnsetSwitchKey")   ; Legacy
         EventBus.Publish("SettingsSaveStarting")
@@ -190,6 +204,8 @@ class SettingsService {
 
     ; 内部：校验草稿；返回 {success, missingEntries, missingPaths}
     static _ValidateDraft() {
+        if !WindowSizeBindings.ValidDraft()
+            return {success:false}
         Logger.RegisterSecret(Config.GetImportant("GitHubToken"))
 
         currentToken := Config.GetImportant("GitHubToken")

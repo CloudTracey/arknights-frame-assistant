@@ -338,6 +338,145 @@ class HoldGuard {
 
 ; == 功能实现 ==
 class HotkeyActions {
+    static ToggleWindowMode(*) => this._ChangeWindow()
+
+    static LastWindowSize := ""
+
+    static DirectWindow(row, *) => this._ChangeWindow(row)
+
+    static ReadRecentSize() {
+        hwnd := WinExist(GameTarget.WinTitle())
+        if !hwnd
+            return this.LastWindowSize
+        dpi := DllCall("SetThreadDpiAwarenessContext", "Ptr", -4, "Ptr")
+        try {
+            if !WinGetMinMax(hwnd) && (WinGetStyle(hwnd) & 0x00C00000) {
+                WinGetClientPos(, , &w, &h, hwnd)
+                if Config.ValidWindowSize(w, h)
+                    this.LastWindowSize := w "x" h
+            }
+        } catch TargetError {
+            ; 窗口在读取期间关闭时仍可显示最近一次结果。
+        } finally {
+            if dpi
+                DllCall("SetThreadDpiAwarenessContext", "Ptr", dpi, "Ptr")
+        }
+        return this.LastWindowSize
+    }
+
+    ; Windows 客户区使用物理像素。只保留本次 AFA 主动铺满前的窗口。
+    static _ChangeWindow(row := 0) {
+        static windows := Map(), frame := 0x00CF0000, popup := 0x80000000, changing := false
+        if changing
+            return
+        hwnd := DllCall("GetForegroundWindow", "Ptr"), pid := 0
+        DllCall("GetWindowThreadProcessId", "Ptr", hwnd, "UInt*", &pid)
+        gameClient := GameClientRegistry.GetByPid(pid)
+        if !IsObject(gameClient) || gameClient.hwnd != hwnd || WinGetMinMax(hwnd) != 0
+            return
+        changing := true
+        dpi := DllCall("SetThreadDpiAwarenessContext", "Ptr", -4, "Ptr")
+        try {
+            for id, saved in windows.Clone()
+                if !WinExist("ahk_id " id " ahk_pid " saved.pid)
+                    windows.Delete(id)
+            style := WinGetStyle(hwnd), framed := (style & 0x00C00000) != 0
+            WinGetPos(&x, &y, &w, &h, hwnd)
+            if framed {
+                WinGetClientPos(&cx, &cy, &cw, &ch, hwnd)
+                normal := {pid:pid, frame:style & (frame | popup), rect:[x,y,w,h], client:[cx,cy,cw,ch]}
+            } else if windows.Has(hwnd)
+                normal := windows[hwnd]
+            else
+                return
+
+            mon := DllCall("MonitorFromWindow", "Ptr", hwnd, "UInt", 2, "Ptr")
+            info := Buffer(40, 0), NumPut("UInt", info.Size, info)
+            if !DllCall("GetMonitorInfoW", "Ptr", mon, "Ptr", info)
+                throw OSError()
+            entering := framed && !row
+            if entering {
+                left := NumGet(info, 4, "Int"), top := NumGet(info, 8, "Int")
+                target := [left, top, NumGet(info, 12, "Int")-left, NumGet(info, 16, "Int")-top]
+                nextStyle := (style & ~frame) | popup
+            } else {
+                ; 切换键默认还原原窗口，指定尺寸能放进工作区时才替换目标。
+                target := normal.rect, client := normal.client
+                id := row ? row.target : Config.ReadImportantFromIni("WindowRestoreTarget")
+                if id = "recent" {
+                    text := Config.ReadImportantFromIni("WindowPinnedSize")
+                    if !StrLen(text) && row
+                        text := this.LastWindowSize
+                    size := StrLen(text) ? WindowSizeBindings.Dimensions(text) : [client[3],client[4]]
+                } else if id = "custom" {
+                    text := row ? row.size : Config.ReadImportantFromIni("WindowCustomWidth") "x" Config.ReadImportantFromIni("WindowCustomHeight")
+                    size := WindowSizeBindings.Dimensions(text)
+                } else {
+                    index := WindowSizeBindings.Index(id)
+                    size := index ? WindowSizeBindings.Options[index].size : 0
+                }
+                if !size && row
+                    return
+                if size && (row || size[1] != client[3] || size[2] != client[4]) {
+                    left := NumGet(info, 20, "Int"), top := NumGet(info, 24, "Int")
+                    right := NumGet(info, 28, "Int"), bottom := NumGet(info, 32, "Int")
+                    outerW := size[1]+target[3]-client[3], outerH := size[2]+target[4]-client[4]
+                    if outerW <= right-left && outerH <= bottom-top {
+                        nx := Max(left, Min(target[1], right-outerW)), ny := Max(top, Min(target[2], bottom-outerH))
+                        client := [nx+client[1]-target[1], ny+client[2]-target[2], size[1], size[2]]
+                        target := [nx, ny, outerW, outerH]
+                    } else if row
+                        return
+                }
+                nextStyle := (style & ~(frame | popup)) | normal.frame
+            }
+
+            try {
+                if !framed {
+                    ; 先缩回客户区，再加标题栏，否则游戏可能回弹为屏幕大小。
+                    this._SizeMove(hwnd, client)
+                    Sleep 80
+                    if !WinExist("ahk_id " hwnd " ahk_pid " pid)
+                        return
+                }
+                if nextStyle != style
+                    WinSetStyle(nextStyle, hwnd)
+                if framed && row
+                    this._SizeMove(hwnd, target)
+                else
+                    this._PlaceWindow(hwnd, target*)
+            } catch Error as e {
+                if WinExist("ahk_id " hwnd " ahk_pid " pid) {
+                    WinSetStyle(style, hwnd)
+                    this._PlaceWindow(hwnd, x, y, w, h)
+                }
+                throw e
+            }
+            this.LastWindowSize := entering ? cw "x" ch : client[3] "x" client[4]
+            if entering
+                windows[hwnd] := normal
+            else if windows.Has(hwnd)
+                windows.Delete(hwnd)
+        } finally {
+            if dpi
+                DllCall("SetThreadDpiAwarenessContext", "Ptr", dpi, "Ptr")
+            changing := false
+        }
+    }
+
+    static _SizeMove(hwnd, rect) {
+        SendMessage(0x231, 0, 0, , hwnd) ; WM_ENTERSIZEMOVE
+        try this._PlaceWindow(hwnd, rect*)
+        finally SendMessage(0x232, 0, 0, , hwnd) ; WM_EXITSIZEMOVE
+    }
+
+    static _PlaceWindow(hwnd, x, y, w, h) {
+        ; SWP_NOSENDCHANGING：按已保存的外框尺寸定位，不让调整前的窗口消息改写目标。
+        if !DllCall("SetWindowPos", "Ptr", hwnd, "Ptr", 0, "Int", x, "Int", y,
+            "Int", w, "Int", h, "UInt", 0x434)
+            throw OSError()
+    }
+
     ; -- 常规作战 --
     ; 按下暂停
     static ActionPressPause(ThisHotkey) {

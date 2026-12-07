@@ -78,6 +78,11 @@ class Constants {
 
     ; 重要设置名称映射
     static ImportantNames := Map(
+        "WindowQuickLayout", "窗口尺寸快捷键",
+        "WindowRestoreTarget", "还原窗口尺寸",
+        "WindowPinnedSize", "已固定的窗口尺寸",
+        "WindowCustomWidth", "自定义窗口宽度",
+        "WindowCustomHeight", "自定义窗口高度",
         "AutoExit", "自动退出",
         "AutoOpenSettings", "自动打开设置界面",
         "ExitOnWindowClose", "关闭窗口时退出AFA",

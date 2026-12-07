@@ -231,7 +231,8 @@ class HotkeyService {
         ; 游戏音量（独立分组：常规/快捷/卫戍协议页均启用）
         "VolumeUp", HotkeyActions.ActionVolumeUp.Bind(HotkeyActions),
         "VolumeDown", HotkeyActions.ActionVolumeDown.Bind(HotkeyActions),
-        "VolumeMute", HotkeyActions.ActionVolumeMute.Bind(HotkeyActions)
+        "VolumeMute", HotkeyActions.ActionVolumeMute.Bind(HotkeyActions),
+        "ToggleWindowMode", HotkeyActions.ToggleWindowMode.Bind(HotkeyActions)
     )
 
     ; 热键回调映射表
@@ -434,6 +435,10 @@ class HotkeyService {
             if meta.Guarded
                 profile.Guarded := true
             this.CustomProfiles[id] := {key: entry.Key, group: meta.Group, profile: profile}
+        }
+        for binding in HotkeySchema.WindowBindings(Config.ReadImportantFromIni("WindowQuickLayout")) {
+            profile := {Fn:HotkeyActions.DirectWindow.Bind(HotkeyActions, binding.row), NoActivate:binding.meta.noActivate}
+            this.CustomProfiles[binding.id] := {key:binding.key, group:binding.meta.group, profile:profile}
         }
     }
 

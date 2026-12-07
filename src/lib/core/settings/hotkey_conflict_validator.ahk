@@ -3,7 +3,7 @@
 class HotkeyConflictValidator {
     ; 检查按键设置并返回全部冲突
     ; 返回 {HasConflicts, Items, ByControl}
-    static FindAll(hotkeys, customSettings, customHotkeys := "") {
+    static FindAll(hotkeys, customSettings, customHotkeys := "", windowBindings?) {
         bindings := hotkeys.Clone()
         bindings["SwitchHotkey"] := customSettings.Has("SwitchHotkey")
             ? customSettings["SwitchHotkey"]
@@ -11,6 +11,13 @@ class HotkeyConflictValidator {
 
         customCombatQuick := Map()
         customStrongHold := Map()
+        for binding in HotkeySchema.WindowBindings(windowBindings ?? Config.GetImportant("WindowQuickLayout")) {
+            bindings[binding.id] := binding.key
+            if binding.meta.group = "global" {
+                customCombatQuick[binding.id] := true
+                customStrongHold[binding.id] := true
+            }
+        }
         if IsObject(customHotkeys) {
             for entry in customHotkeys {
                 controlName := "CustomHotkey" entry.Index "Key"
@@ -112,14 +119,16 @@ class HotkeyConflictValidator {
     }
 
     ; 设置界面显示名称（错误提示用）
-    static GetDisplayName(controlName) {
+    static GetDisplayName(controlName, customHotkeys?) {
+        if RegExMatch(controlName, "^WindowDirect(\d+)Key$", &m)
+            return I18n.T("窗口快捷键 {1}", m[1])
         if Constants.KeyNames.Has(controlName)
             return I18n.T(Constants.KeyNames[controlName])
         if Constants.CustomNames.Has(controlName)
             return I18n.T(Constants.CustomNames[controlName])
         if RegExMatch(controlName, "^CustomHotkey(\d+)Key$", &m) {
             index := Integer(m[1])
-            entries := Config.AllCustomHotkeys
+            entries := customHotkeys ?? Config.AllCustomHotkeys
             if index >= 1 && index <= entries.Length {
                 name := Trim(entries[index].Name)
                 if name != ""
