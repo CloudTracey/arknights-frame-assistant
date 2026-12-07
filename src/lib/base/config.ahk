@@ -43,6 +43,11 @@ class Config {
         "HiddenTabs", "",
         "AutoBeginPause", "0",
         "AutoBeginSpeed", "0",
+        "WindowQuickLayout", WindowSizeBindings.Write(WindowSizeBindings.Read("")),
+        "WindowPinnedSize", "",
+        "WindowRestoreTarget", "recent",
+        "WindowCustomWidth", "1600",
+        "WindowCustomHeight", "900",
         "BackCeaseOperations", "1",
         "InLevelGuard", "0",
         "DebugEnabled", "0",
@@ -120,6 +125,8 @@ class Config {
     static SetHotkey(key, value) {
         this._HotkeySettings[key] := this._NormalizeHotkeyValue(value)
     }
+
+    static ValidWindowSize(w, h) => IsInteger(w) && IsInteger(h) && w >= 1 && h >= 1 && w <= 32767 && h <= 32767
 
     ; 读取重要设置（内存工作副本）
     static GetImportant(key) {
@@ -460,6 +467,8 @@ class Config {
             }
         }
 
+        layout := this._ImportantSettings["WindowQuickLayout"]
+        this._ImportantSettings["WindowQuickLayout"] := WindowSizeBindings.Write(WindowSizeBindings.Read(layout))
         this._ImportantSettings["ThemeMode"] := Constants.NormalizeThemeMode(this._ImportantSettings["ThemeMode"])
 
         ; 加载自定义设置
@@ -966,6 +975,8 @@ class Config {
     }
 
     ; 恢复按键默认设置
+    static DefaultSwitchHotkey => this._DefaultCustom["SwitchHotkey"]
+
     static ResetHotkeyToDefaults() {
         this._HotkeySettings := this._DefaultHotkeys.Clone()
         this._CustomSettings.Set("SwitchHotkey", this._DefaultCustom["SwitchHotkey"])

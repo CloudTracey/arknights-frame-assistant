@@ -465,6 +465,20 @@ class LocaleEnUS {
     )
     ; 超过 AHK 单条静态声明约 19KB 上限，新增键拆分到 Data3（I18n 会按 Data → Data2 → Data3 顺序查找）
     static Data3 := Map(
+        "  游戏窗口  ", "  Game window  ",
+        "最近窗口：{1}", "Last window: {1}",
+        "已固定：{1}", "Pinned: {1}",
+        "固定", "Pin",
+        "取消固定", "Unpin",
+        "添加快捷键", "Add shortcut",
+        "窗口快捷键 {1}", "Window shortcut {1}",
+        "设置直达目标尺寸的快捷键", "Bind a key to apply this size",
+        "请先更改以下冲突按键并应用，再重置按键。", "Change the conflicting bindings below and apply your changes before resetting the keys.",
+        "自定义尺寸 {1}", "Size {1}",
+        "自定义尺寸", "Custom size",
+        "窗口尺寸无效", "Invalid window size",
+        "切换全屏与窗口", "Toggle fullscreen",
+        "将普通游戏窗口铺满屏幕，或还原到原位置和大小", "Fill the screen with the game window or restore its size and position.",
         "「启用/禁用热键」的快捷键：点击输入框修改，BACKSPACE/DELETE 清除", "Hotkey toggle shortcut: click the field to rebind, BACKSPACE/DELETE to clear",
         "保存全部修改并关闭设置窗口", "Save all changes and close the settings window",
         "保存全部修改并立即生效（窗口不关闭）", "Save all changes and apply immediately (window stays open)",

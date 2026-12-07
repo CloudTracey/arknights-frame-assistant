@@ -98,9 +98,7 @@ Theme 生命周期与低频模式变化使用现有 Logger；绘制故障按操�
 
 ## key_bind.ahk 的 WM_LBUTTONDOWN 处理
 
-`OnMessage(0x0201, WM_LBUTTONDOWN)` 是进程级回调，会在所有 GUI 的 Edit 控件点击时触发。为防止非设置窗口的 Edit 控件误触发按键录制，回调开头有父窗口检查：`if (KeyBinder.ControlObj.Gui.Hwnd != GuiManager.MainGui.Hwnd) return`。
-
-新增 Edit 控件且不需要按键录制功能时，确保其父窗口不是 `GuiManager.MainGui`。点击非 Edit 区域时自动聚焦取消按钮（`GuiManager.FocusCancelButton()`），取消普通 Edit 控件的选中状态。
+`WM_LBUTTONDOWN` 只在设置主窗口的快捷键输入框启动录制。内置按键由 `HotkeySchema` 识别，另支持总开关键、自定义按键行和窗口尺寸行。直接点击另一个快捷键框会还原上一个框，再开始新录制。点击普通输入框会结束录制并保留输入焦点。
 
 ## Alt+F4 始终退出
 

@@ -113,6 +113,7 @@ class GuiManager {
         "DefaultStrongHoldProtocol", "TabOrder", "HiddenTabs", "AutoRunGame", "AutoStartWithGame", "GamePath",
         "UpdateChannel", "UpdateSource", "AutoUpdate", "UseGitHubToken", "GitHubToken", "AutoBeginPause", "AutoBeginSpeed",
         "BackCeaseOperations", "InLevelGuard", "DebugEnabled", "Language", "ThemeMode"]
+    static WindowDraftKeys := ["WindowQuickLayout", "WindowRestoreTarget", "WindowPinnedSize", "WindowCustomWidth", "WindowCustomHeight"]
 
     ; 初始化GUI（单例模式）
     static Init() {
@@ -177,9 +178,9 @@ class GuiManager {
     static _CreateControls() {
         ; 添加绑定行
         bindLabelW := this._ComputeBindLabelWidth()
-        AddBindRow(LabelText, KeyVar, colX, descKey, argsProvider := "") {
+        AddBindRow(LabelText, KeyVar, colX, descKey, argsProvider := "", rowY := "y+16") {
             controls := []
-            txt := Theme.Add(this.MainGui, "Text", "x" (colX + 135 - bindLabelW) " y+16 w" bindLabelW " Right +0x200", LabelText)
+            txt := Theme.Add(this.MainGui, "Text", "x" (colX + 135 - bindLabelW) " " rowY " w" bindLabelW " Right +0x200", LabelText)
             edit := Theme.Add(this.MainGui, "Edit", "x" (colX + 155) " yp-4 w140 Center -TabStop Uppercase v" KeyVar, Config.GetHotkey(KeyVar))
             StatusBarHints.Register(txt, descKey, argsProvider)
             StatusBarHints.Register(edit, descKey, argsProvider)
@@ -551,6 +552,7 @@ class GuiManager {
         StatusBarHints.Register(editVolumeMute, "切换游戏客户端的静音状态")
         this.SpecialOpsControls.Push(txtVolumeMute)
         this.SpecialOpsControls.Push(editVolumeMute)
+        WindowShortcutEditor.Create(this.MainGui, this.SpecialOpsControls, specialOpsVolumeRowY+94, AddBindRow)
 
         ; -- 其他设置 --
         ; 导航区域右侧分割线
@@ -1189,6 +1191,7 @@ class GuiManager {
                 }
             }
         }
+        WindowShortcutEditor.Load()
         if tabSettingsChanged {
             this.LoadTabSettingsFromConfig()
             this.ApplyTabSettings()
@@ -1270,6 +1273,7 @@ class GuiManager {
 
     static _OnForegroundClientChanged(data) {
         Logger.Info("Gui", "前台客户端变化：serverId=" data.serverId ", pid=" data.pid)
+        WindowShortcutEditor.RefreshRecent()
         this._RefreshRunningClientsText()
         this._UpdateTrayServer(data.serverId)
     }
@@ -1558,6 +1562,7 @@ class GuiManager {
     static Show() {
         Theme.Refresh()
         this.MainGui.Show()
+        WindowShortcutEditor.RefreshRecent()
         StatusBarHints.ShowGreetingOnce()  ; 首次打开窗口显示时段问候语（进程内仅一次）
         if !this.IsModified {
             this.CaptureInitialSnapshot()
@@ -1565,6 +1570,8 @@ class GuiManager {
         }
         this.RefreshHotkeyConflicts()
         this.BtnSave.Focus()
+        if this.CurrentTab = "specialOps"
+            this._RedrawSpecialOps()
         if (IsSet(WatchActiveWindow)) {
             SetTimer WatchActiveWindow, 50
         }
@@ -1628,6 +1635,14 @@ class GuiManager {
     }
 
     ; 将修改状态改为已修改
+    static SetWindowDraft(name, value) {
+        Config.SetImportant(name, value)
+        if this._AllControlsMatchSnapshot()
+            this.SetIsModifiedFalse()
+        else
+            this.SetIsModifiedTrue()
+    }
+
     static SetIsModifiedTrue() {
         this.IsModified := true
         this.UpdateSaveButtonState()
@@ -1641,7 +1656,8 @@ class GuiManager {
 
     ; 根据修改状态和冲突状态更新提示与保存按钮
     static UpdateSaveButtonState() {
-        canSave := this.IsModified && !this.HasHotkeyConflicts
+        validSize := WindowSizeBindings.ValidDraft()
+        canSave := this.IsModified && !this.HasHotkeyConflicts && validSize
 
         ; 焦点在即将禁用的"保存/应用"上时先移到"取消"，否则会被 Tab 顺序甩到当前分类首个控件
         if (!canSave
@@ -1654,7 +1670,10 @@ class GuiManager {
         try this.BtnApply.Enabled := canSave
 
         try {
-            if this.HasHotkeyConflicts {
+            if !validSize {
+                this.HintUnsaved.Text := I18n.T("窗口尺寸无效")
+                this.HintUnsaved.Visible := true
+            } else if this.HasHotkeyConflicts {
                 this.HintUnsaved.Text := I18n.T("存在按键冲突")
                 this.HintUnsaved.Visible := true
             } else {
@@ -1689,6 +1708,7 @@ class GuiManager {
         }
 
         this._PrevConflictedControls := newConflicted
+        WindowShortcutEditor.MarkConflicts(newConflicted)
         this.HasHotkeyConflicts := result.HasConflicts
         this.UpdateSaveButtonState()
     }
@@ -1696,6 +1716,8 @@ class GuiManager {
     ; 捕获初始值快照（从当前 GUI 控件值读取）
     static CaptureInitialSnapshot() {
         this._InitialValues := Map()
+        for key in this.WindowDraftKeys
+            this._InitialValues[key] := Config.GetImportant(key)
         for key in Config.AllHotkeys {
             try {
                 this._InitialValues[key] := this.MainGui[key].Value
@@ -1744,6 +1766,8 @@ class GuiManager {
 
     ; 跟踪控件变更——与初始快照对比，决定按钮启用/禁用
     static TrackChange(controlName) {
+        if RegExMatch(controlName, "^WindowSlot[12]Key$")
+            return
         if RegExMatch(controlName, "^CustomHotkey\d+Key$") {
             this.TrackCustomHotkeysChange()
             return
@@ -1770,17 +1794,17 @@ class GuiManager {
         else if (Config.AllCustom.Has(controlName) && controlName != "SwitchHotkey") {
             Config.SetCustom(controlName, currentValue)
         }
-        if (this._InitialValues.Has(controlName) && currentValue == this._InitialValues[controlName]) {
-            if this._AllControlsMatchSnapshot()
-                this.SetIsModifiedFalse()
-        } else {
-            ; 有差异
+        if this._InitialValues.Has(controlName) && currentValue == this._InitialValues[controlName] && this._AllControlsMatchSnapshot()
+            this.SetIsModifiedFalse()
+        else
             this.SetIsModifiedTrue()
-        }
     }
 
     ; 所有控件（热键/重要/自定义/自定义按键）是否与初始快照一致
     static _AllControlsMatchSnapshot() {
+        for key in this.WindowDraftKeys
+            if !(Config.GetImportant(key) == this._InitialValues.Get(key, ""))
+                return false
         for key in Config.AllHotkeys {
             try {
                 if (this.MainGui[key].Value != this._InitialValues[key])
@@ -2442,6 +2466,13 @@ class GuiManager {
         this._UpdateImportantControlsFromConfig()
         this._UpdateCustomControlsFromConfig()
         this._RefreshCustomHotkeyRows()
+        if tabName = "specialOps"
+            this._RedrawSpecialOps()
+    }
+
+    ; 组内控件及值恢复后一起刷新子窗口，包含 Edit 的非客户区边框。
+    static _RedrawSpecialOps() {
+        DllCall("user32\RedrawWindow", "Ptr", this.MainGui.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0485)
     }
 
     ; 内部：切换其他设置页面的分类
@@ -2498,6 +2529,7 @@ class GuiManager {
             || ((tabName = "keyBind" || tabName = "quick") && this.IsStrongHoldPlanActive)
         if (tabName = this.CurrentTab && !modeDrifted)
             return
+        KeyBinder.CancelRecording()
         this.CurrentTab := tabName
 
         ; 记录最后选中的功能标签页（排除管理型标签页）
@@ -2608,5 +2640,5 @@ HandleSettingsAltF4(*) {
 
 ; 处理 GUI 隐藏时停止 Hook 的事件
 HandleGuiHideStopHook(*) {
-    KeyBinder.StopHook()
+    KeyBinder.CancelRecording()
 }
