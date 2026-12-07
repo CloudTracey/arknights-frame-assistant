@@ -12,7 +12,6 @@
   - [提交代码](#提交代码)
 - [Pull Request 流程](#pull-request-流程)
 - [测试流程](#测试流程)
-- [版本发布流程](#版本发布流程)
 - [社区行为准则](#社区行为准则)
 - [获取帮助](#获取帮助)
 - [许可证](#许可证)
@@ -165,6 +164,7 @@
 - 全局变量名和静态变量名使用大驼峰命名法（如`static WindowName`）
 - 局部变量名使用小驼峰命名法（如 `gameProcess`）
 - 常量使用全大写（如 `MAX_RETRY`）
+- 内部函数前添加下划线（如 `_Process()`）
 - 添加适当的注释说明复杂逻辑
 
 ### 注释规范
@@ -313,8 +313,6 @@ python -X utf8 tools/layer_check.py --baseline KNOWN_VIOLATIONS
 python -X utf8 tools/event_contract_check.py
 python -X utf8 tools/i18n_check.py
 ```
-
-静态检查不启动 AFA；静态检查结果与手工验证结果分别记录。
 
 ### 测试清单创建
 
