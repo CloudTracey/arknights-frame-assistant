@@ -68,6 +68,7 @@
 │   │   │   ├── touch_injection.ahk # Touch Injection 模拟点击
 │   │   │   ├── tray.ahk          # 托盘提示封装
 │   │   │   ├── unity_player_prefs.ahk # Unity PlayerPrefs 注册表读取
+│   │   │   ├── window_size_bindings.ahk # 尺寸选项与窗口快捷键行的配置
 │   │   │   ├── version.ahk       # 内置版本号（唯一来源）
 │   │   │   ├── version_utils.ahk # 版本/JSON 纯工具
 │   │   │   └── window.ahk        # 窗口/屏幕工具
@@ -109,6 +110,7 @@
 │   │       ├── custom_key_editor.ahk # 自定义按键编辑窗口
 │   │       ├── gui.ahk           # 设置窗口 GUI
 │   │       ├── key_bind.ahk      # 按键绑定捕获（InputHook）
+│   │       ├── window_shortcuts.ahk # 窗口设置行与分页
 │   │       ├── status_bar.ahk    # 底部模拟状态栏
 │   │       └── updater_ui.ahk    # 更新 UI（对话框）
 │   └── resources/                # 运行时资源
