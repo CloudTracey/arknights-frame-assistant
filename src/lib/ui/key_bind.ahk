@@ -23,13 +23,24 @@ class KeyBinder {
         this.StartRecordHotkeys()
     }
     ; 释放Hook
-    static StopHook() {
+    static StopHook(focusCancel := true) {
+        this.ModifyHook.OnEnd := ""
         if(this.ModifyHook.InProgress) {
-            this.ModifyHook.OnEnd := ""
             this.ModifyHook.Stop()
-            EventBus.Publish("KeyBindFocusCancel")
+            if focusCancel
+                EventBus.Publish("KeyBindFocusCancel")
         }
         this.StopRecordHotkeys()
+    }
+
+    static CancelRecording(focusCancel := true) {
+        if !IsObject(this.LastEditObject)
+            return
+        try this.LastEditObject.Value := this.OriginalValue
+        this.LastEditObject := ""
+        this.WaitingModify := false
+        this.ReleaseKey := ""
+        this.StopHook(focusCancel)
     }
 
     ; 处理指定按键释放
@@ -190,6 +201,7 @@ WM_LBUTTONDOWN(wParam, lParam, msg, hwnd) {
             "RunningClientsText", 1
         )
         if nonKeybindEdits.Has(KeyBinder.ControlObj.Name) {
+            KeyBinder.CancelRecording(false)
             return
         }
         ; 若为首次点击Edit控件

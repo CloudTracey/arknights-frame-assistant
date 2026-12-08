@@ -15,9 +15,9 @@ class Theme {
     static _RefreshCallback := ""
     static _PaintErrorLogged := false
     static _PaletteSignature := ""
-    static _Warned := Map()           ; 按失败操作去重，而非 HWND，避免重复建窗刷日志
-    static _PendingWarnings := []     ; 绘制回调只排队，日志 IO 延后到一次性定时器
-    static _WarningCallback := ""
+    static _LoggedKeys := Map()
+    static _PendingLogs := []
+    static _LogCallback := ""
 
     static DWMWA_USE_IMMERSIVE_DARK_MODE := 20
     static DWMWA_CAPTION_COLOR := 35
@@ -51,7 +51,7 @@ class Theme {
         if this._Ready
             return
         this._Ready := true
-        this._WarningCallback := ObjBindMethod(this, "_FlushWarnings")
+        this._LogCallback := ObjBindMethod(this, "_FlushLogs")
         try this.SavedMode := this.Normalize(Config.ReadImportantFromIni("ThemeMode"))
         catch as err
             this._WarnOnce("ReadThemeMode", "读取主题设置失败，使用 auto：" err.Message)
@@ -209,13 +209,16 @@ class Theme {
     ; DwmSetWindowAttribute 返回 HRESULT（负数失败），不是 BOOL；try 本身不会捕获失败 HRESULT
     static SetWindowAttribute(hwnd, attribute, value) {
         if !this._SupportsDwmAttribute(attribute, A_OSVersion) {
-            this._WarnOnce("DwmVersion:" attribute, "当前 Windows 不支持可选 DWM 属性 " attribute "，保留原生外观，os=" A_OSVersion)
+            this._InfoOnce("DwmVersion:" attribute, "当前 Windows 不支持可选 DWM 属性 " attribute "，保留原生外观，os=" A_OSVersion)
             return false
         }
         try {
             hr := DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "UInt", attribute, "UInt*", value, "UInt", 4, "Int")
             if (hr < 0) {
-                this._WarnOnce("DwmSet:" attribute, "DWM 属性设置失败，保留原生外观，attribute=" attribute ", HRESULT=" Format("0x{:08X}", hr & 0xFFFFFFFF))
+                if this._IsDwmProbeOnLegacySystem(attribute, A_OSVersion)
+                    this._InfoOnce("DwmSet:" attribute, "DWM 可选属性不可用，保留原生外观，attribute=" attribute ", HRESULT=" Format("0x{:08X}", hr & 0xFFFFFFFF))
+                else
+                    this._WarnOnce("DwmSet:" attribute, "DWM 属性设置失败，保留原生外观，attribute=" attribute ", HRESULT=" Format("0x{:08X}", hr & 0xFFFFFFFF))
                 return false
             }
             Logger.Info("Theme", "DWM属性：hwnd=" hwnd ", attribute=" attribute ", value=" value)
@@ -235,21 +238,39 @@ class Theme {
         return true
     }
 
-    ; 每种故障每进程最多记录一次；回调中不直接写盘、不弹窗、不携带控件文本
-    static _WarnOnce(key, message) {
-        if this._Warned.Has(key)
-            return
-        this._Warned[key] := true
-        this._PendingWarnings.Push(message)
-        if this._WarningCallback != ""
-            SetTimer(this._WarningCallback, -1)
+    ; 深色标题栏属性官方只承诺 Win11 起支持；更早系统上失败是正常结果
+    static _IsDwmProbeOnLegacySystem(attribute, osVersion) {
+        return attribute = this.DWMWA_USE_IMMERSIVE_DARK_MODE && VerCompare(osVersion, "10.0.22000") < 0
     }
 
-    static _FlushWarnings(*) {
-        pending := this._PendingWarnings
-        this._PendingWarnings := []
-        for message in pending
-            Logger.Warn("Theme", message)
+    ; 每种事件每进程最多记录一次
+    static _WarnOnce(key, message) {
+        this._LogOnce("WARN", key, message)
+    }
+
+    ; 可预期的降级
+    static _InfoOnce(key, message) {
+        this._LogOnce("INFO", key, message)
+    }
+
+    static _LogOnce(level, key, message) {
+        if this._LoggedKeys.Has(key)
+            return
+        this._LoggedKeys[key] := true
+        this._PendingLogs.Push({Level: level, Message: message})
+        if (this._LogCallback != "")
+            SetTimer(this._LogCallback, -1)
+    }
+
+    static _FlushLogs(*) {
+        pending := this._PendingLogs
+        this._PendingLogs := []
+        for entry in pending {
+            if (entry.Level = "INFO")
+                Logger.Info("Theme", entry.Message)
+            else
+                Logger.Warn("Theme", entry.Message)
+        }
     }
 
     ; 与 Gui.Add 保持参数/返回值语义，只把主题色角色解析为当前颜色并登记控件
@@ -481,7 +502,7 @@ class Theme {
         if !data.CheckTheme {
             data.CheckTheme := DllCall("uxtheme\OpenThemeData", "Ptr", data.Ctrl.Hwnd, "Str", "Button", "Ptr")
             if !data.CheckTheme
-                this._WarnOnce("OpenThemeData:Button", "系统未提供 Button 视觉主题，复选框使用原生经典绘制")
+                this._InfoOnce("OpenThemeData:Button", "系统未提供 Button 视觉主题，复选框使用原生经典绘制")
         }
         pressed := data.Pressed || (DllCall("user32\SendMessageW", "Ptr", data.Ctrl.Hwnd, "UInt", 0x00F2, "UPtr", 0, "Ptr", 0) & 4)
         ; BP_CHECKBOX=3；未选/已选/混合各有 normal/hot/pressed/disabled 四种状态
@@ -630,7 +651,7 @@ class Theme {
             CallbackFree(this._SubclassPtr)
             this._SubclassPtr := 0
         }
-        SetTimer(this._WarningCallback, 0)
-        this._FlushWarnings()
+        SetTimer(this._LogCallback, 0)
+        this._FlushLogs()
     }
 }
