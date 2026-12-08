@@ -59,6 +59,8 @@ class HotkeyService {
             if !this.ActionBindings.Has(item.id)
                 continue
             profile := {Fn: this.ActionBindings[item.id]}
+            if (item.HasOwnProp("channelVolume") && item.channelVolume)
+                profile.ChannelVolume := true
             if (item.guarded)
                 profile.Guarded := true
             if (item.onUp)
@@ -238,6 +240,7 @@ class HotkeyService {
     static ActionCallbacks := Map()
 
     static ActiveHotkeys := Map()
+    static _ChannelHotkeys := Map()
 
     ; 自定义按键注册信息：id -> {key, group, profile}
     static CustomProfiles := Map()
@@ -288,22 +291,46 @@ class HotkeyService {
         if (profile.HasOwnProp("OnUp") && !InStr(hotkeyValue, "Wheel")) {
             HoldGuard.MarkUngated(pureKey)
             reg := (hotkeyValue ~= pattern) ? hotkeyValue " Up" : "~" hotkeyValue " Up"
-            Hotkey(reg, callback, "On")
-            HotkeyService.ActiveHotkeys.Set(reg, reg)
+            Register(reg, callback)
             return
         }
         intercept := hotkeyValue ~= pattern
         reg := intercept ? hotkeyValue : "~" hotkeyValue
-        Hotkey(reg, callback, "On")
-        HotkeyService.ActiveHotkeys.Set(reg, reg)
+        Register(reg, callback)
         shouldRegisterUp := !InStr(hotkeyValue, "Wheel") && !(profile.HasOwnProp("OnUp"))
         if shouldRegisterUp {
             upCallback := (profile.HasOwnProp("Guarded") && intercept)
                 ? KeyForward.ActionUpForward.Bind(KeyForward)
                 : HotkeyService._WrapUpHold.Bind(HotkeyService)
             upReg := intercept ? hotkeyValue " Up" : "~" hotkeyValue " Up"
-            Hotkey(upReg, upCallback, "On")
-            HotkeyService.ActiveHotkeys.Set(upReg, upReg)
+            Register(upReg, upCallback)
+        }
+
+        Register(reg, fn) {
+            Hotkey(reg, fn, "On")
+            HotkeyService.ActiveHotkeys[reg] := reg
+            if !profile.HasOwnProp("ChannelVolume")
+                return
+            HotIfWinActive(VolumeController.PLATFORM_WINDOW)
+            try {
+                channelReg := "~" LTrim(reg, "~")
+                Hotkey(channelReg, OnChannelKey.Bind(fn), "On")
+                HotkeyService._ChannelHotkeys[channelReg] := true
+            } finally {
+                HotIf(HotkeyContext)
+            }
+        }
+
+        OnChannelKey(fn, key) {
+            hwnd := WinActive(VolumeController.PLATFORM_WINDOW)
+            if !VolumeController.ChannelGamePid(hwnd)
+                return
+            if IsMouseKey(KeyForward.PureKeyName(key)) {
+                MouseGetPos(, , &hoverHwnd)
+                if (hoverHwnd != hwnd)
+                    return
+            }
+            fn.Call(key)
         }
     }
 
@@ -333,19 +360,12 @@ class HotkeyService {
 
     ; 禁用热键
     static HotkeyOff(silent := false, *) {
-        HotIf(HotkeyContext)
-        for _ , hotkeyValue in HotkeyService.ActiveHotkeys {
-            try Hotkey(hotkeyValue, , "Off")
-            catch Error as e
-                Logger.Error("Hotkey", "关闭热键失败：" hotkeyValue " - " e.Message)
-        }
-        HotkeyService.ActiveHotkeys := Map()
+        this.DisableGroup()
         KeyForward.DownHandled.Clear()
         KeyForward.SuppressUp.Clear()
         KeyForward.InterceptedKeys.Clear()
         GameKeys.InjectedPressKeys.Clear()
         HoldGuard.Stop()
-        HotIf
         if !silent
             Logger.Info("Hotkey", "热键已禁用")
     }
@@ -366,12 +386,21 @@ class HotkeyService {
     }
 
     ; 禁用指定组的热键：直接按 ActiveHotkeys（注册表本身）注销，避免注销条件与注册条件不对称
-    static DisableGroup(groupMap) {
+    static DisableGroup(groupMap := 0) {
         HotIf(HotkeyContext)
-        for reg, _ in this.ActiveHotkeys
-            try Hotkey(reg, , "Off")
-        this.ActiveHotkeys := Map()
+        Disable(this.ActiveHotkeys)
+        HotIfWinActive(VolumeController.PLATFORM_WINDOW)
+        Disable(this._ChannelHotkeys)
         HotIf
+
+        Disable(keys) {
+            for reg in keys {
+                try Hotkey(reg, , "Off")
+                catch Error as e
+                    Logger.Error("Hotkey", "关闭热键失败：" reg " - " e.Message)
+            }
+            keys.Clear()
+        }
     }
 
     ; 构建热键明细列表（日志用）

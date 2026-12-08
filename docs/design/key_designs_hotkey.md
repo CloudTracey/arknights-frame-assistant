@@ -54,6 +54,7 @@
 - **冲突校验**：`HotkeyConflictValidator.FindAll()` 把 `Constants.GlobalHotkeys` **同时**并入常规组（Combat+Quick+Global+自定义常规）与卫戍组（StrongHold+Global+自定义卫戍）检查，因此与普通热键、SwitchHotkey、自定义按键的冲突都能报出；同对冲突跨组由 `seen` 去重。
 - **按住连续**：提高/降低音量在 schema 中标记 `holdRepeat=true`；`_RegisterOne` 把该标记传给 `_WrapAction(fn, skipHoldGate)`，动作级跳过 HoldGuard 按住去重，由 AHK/系统按键重复连续触发。只影响该动作，不改全局键级的 `HoldGuard` 状态；静音仍保留 HoldGuard 一次按键一步；滚轮每档触发一次。不另设自定义重复时长。
 - **媒体键**：不特殊拦截。用户手动把热键绑成 `Volume_Up`/`Volume_Down`/`Volume_Mute` 时仍按现有透传规则（不匹配游戏拦截正则即加 `~`），可能同时改变游戏应用音量与系统主音量并出现系统 OSD——这是已接受的取舍，ToolTip 只反映游戏应用音量。
+- **频道窗口**：音量项通过 `channelVolume` 增加平台窗口的透传绑定，使用 AHK 自带的前台窗口条件。触发时校验平台进程的父 PID 和窗口的根所有者均对应同一个已登记客户端。鼠标绑定还要求鼠标位于该窗口。普通绑定和平台绑定按各自的条件注销。
 - **动作与反馈**：`ActionVolumeUp`/`ActionVolumeDown`/`ActionVolumeMute` 调用 `VolumeController.Increase`/`Decrease`/`ToggleMute`，按返回结果映射原生 ToolTip：第 2 号槽位（第 1 号槽位留给 `custom_key_editor` 的坐标拾取提示）；显示前临时切 Per-Monitor v2 DPI 上下文并在 `finally` 恢复，避免多显示器缩放导致位置/尺寸漂移；鼠标位置 +16,+16、屏幕坐标、固定 1.5 秒不跟随；连续触发更新同一 ToolTip 并重置计时（隐藏回调缓存同一函数对象后 `SetTimer(..., -1500)`）。文案映射：`no_session` → 未找到音频会话、`failed` → 控制失败、`partial` → 部分设备失败（三者都不显示百分比/已静音）、`reason=""` 且静音 → 已静音、否则 `游戏音量：{1}%`；音量 0% 且未静音时显示 `游戏音量：0%`（0% 不等于静音）。外部修改取消同步由控制器只写 Info 日志，不弹 ToolTip。
 - **热路径边界**：音量热键动作内会做一次 Core Audio 会话扫描（ADR 要求每次操作前即时扫描，才能识别外部修改并按新基准计算），该扫描只发生在动作回调；`HotkeyContext` 的热键上下文判定路径未变，仍保持 O(1) 内存查表 + 最多 2 次轻量 Win32 调用（`GetForegroundWindow`/`GetWindowThreadProcessId`）预算。
 

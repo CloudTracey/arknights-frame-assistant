@@ -100,7 +100,7 @@ class VolumeController {
             }
 
             hasLastTarget := this._HasTarget && !switched
-            benchmark := this._SelectBenchmark(sessions, scan.defaultDeviceId, hasLastTarget)
+            benchmark := this._SelectBenchmark(sessions, scan.defaultDeviceId, hasLastTarget, pid)
             if (!IsObject(benchmark))
                 return this._NoSessionResult()
 
@@ -168,7 +168,25 @@ class VolumeController {
 
     ; ── 目标客户端 ──
 
+    static PLATFORM_WINDOW := "ahk_exe PlatformProcess.exe"
+
+    static ChannelGamePid(hwnd) {
+        if !hwnd
+            return 0
+        owner := DllCall("GetAncestor", "Ptr", hwnd, "UInt", 3, "Ptr")
+        if (!owner || owner = hwnd)
+            return 0
+        try parentPid := ProcessGetParent(WinGetPID(hwnd))
+        catch
+            return 0
+        client := GameClientRegistry.GetByPid(parentPid)
+        return IsObject(client) && client.hwnd = owner ? parentPid : 0
+    }
+
     static _ResolveTargetPid() {
+        platform := WinActive(this.PLATFORM_WINDOW)
+        if platform
+            return this.ChannelGamePid(platform)
         pid := GameTarget.Pid()
         if (pid != 0 && this._IsGameProcess(pid))
             return pid
@@ -330,7 +348,7 @@ class VolumeController {
 
     ; ── 同步基准 ──
 
-    static _SelectBenchmark(sessions, defaultDeviceId, hasLastTarget) {
+    static _SelectBenchmark(sessions, defaultDeviceId, hasLastTarget, gamePid) {
         candidates := []
         if (hasLastTarget && this._Known.Count > 0) {
             for session in sessions {
@@ -339,11 +357,20 @@ class VolumeController {
             }
         }
         if (candidates.Length = 0) {
+            main := 0, defaultSession := 0
             for session in sessions {
+                if (!defaultSession && session.deviceId = defaultDeviceId)
+                    defaultSession := session
+                if (session.pid != gamePid)
+                    continue
                 if (session.deviceId = defaultDeviceId)
                     return session
+                if !main
+                    main := session
             }
-            return sessions[1]
+            if main
+                return main
+            return defaultSession ? defaultSession : sessions[1]
         }
 
         defaultCandidates := []
@@ -444,6 +471,20 @@ class VolumeController {
         return result
     }
 
+    static _IsChannelProcess(sessionPid, gamePid) {
+        if !sessionPid
+            return false
+        try {
+            if (ProcessGetName(sessionPid) != "QtWebEngineProcess.exe")
+                return false
+            platformPid := ProcessGetParent(sessionPid)
+            return platformPid && ProcessGetName(platformPid) = "PlatformProcess.exe"
+                && ProcessGetParent(platformPid) = gamePid
+        } catch {
+            return false
+        }
+    }
+
     ; 读取单个会话
     static _ReadSession(sessionEnum, index, pid, deviceId) {
         sessionPtr := 0
@@ -454,7 +495,7 @@ class VolumeController {
         control2 := ComObjQuery(session, this.IID_IAudioSessionControl2)
         sessionPid := 0
         ComCall(14, control2, "UInt*", &sessionPid := 0)
-        if (sessionPid != pid)
+        if (sessionPid != pid && !this._IsChannelProcess(sessionPid, pid))
             return ""
         instanceIdPtr := 0
         ComCall(13, control2, "Ptr*", &instanceIdPtr := 0)
@@ -465,6 +506,7 @@ class VolumeController {
         muted := 0
         ComCall(6, volumeObj, "Int*", &muted := 0)
         return {
+            pid: sessionPid,
             key: deviceId "|" instanceId,
             deviceId: deviceId,
             instanceId: instanceId,
