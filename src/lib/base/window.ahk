@@ -46,69 +46,6 @@ SafeImageSearch(&FoundX, &FoundY, LX, UY, RX, DY, ImageFile) {
     }
 }
 
-; 单次捕获游戏客户区位图（BGRA，自顶向下），供内存颜色扫描
-SafeCaptureClientRect(&bits, &width, &height) {
-    hwnd := 0, hdc := 0, memdc := 0, bmp := 0, old := 0
-    try {
-        hwnd := WinExist(GameTarget.WinTitle())
-        if !hwnd
-            return false
-        rect := Buffer(16)
-        if !DllCall("user32\GetClientRect", "Ptr", hwnd, "Ptr", rect)
-            return false
-        w := NumGet(rect, 8, "Int")
-        h := NumGet(rect, 12, "Int")
-        if (w <= 0 || h <= 0)
-            return false
-        ; 客户区原点的屏幕坐标（POINT(0,0) → ClientToScreen）
-        pt := Buffer(8)
-        NumPut("Int", 0, pt, 0)
-        NumPut("Int", 0, pt, 4)
-        if !DllCall("user32\ClientToScreen", "Ptr", hwnd, "Ptr", pt)
-            return false
-        ox := NumGet(pt, 0, "Int")
-        oy := NumGet(pt, 4, "Int")
-        hdc := DllCall("user32\GetDC", "Ptr", 0, "Ptr")  ; 屏幕 DC
-        if !hdc
-            return false
-        memdc := DllCall("gdi32\CreateCompatibleDC", "Ptr", hdc, "Ptr")
-        if !memdc
-            return false
-        bmp := DllCall("gdi32\CreateCompatibleBitmap", "Ptr", hdc, "Int", w, "Int", h, "Ptr")
-        if !bmp
-            return false
-        old := DllCall("gdi32\SelectObject", "Ptr", memdc, "Ptr", bmp, "Ptr")
-        if !DllCall("gdi32\BitBlt", "Ptr", memdc, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", hdc, "Int", ox, "Int", oy, "UInt", 0x00CC0020)  ; SRCCOPY
-            return false
-        ; BITMAPINFOHEADER（40 字节）：biSize/biWidth/biHeight(负=自顶向下)/biPlanes/biBitCount/biCompression
-        bmi := Buffer(40)
-        NumPut("UInt", 40, bmi, 0)
-        NumPut("UInt", w, bmi, 4)
-        NumPut("UInt", -h, bmi, 8)
-        NumPut("UShort", 1, bmi, 12)
-        NumPut("UShort", 32, bmi, 14)
-        NumPut("UInt", 0, bmi, 16)  ; BI_RGB
-        bits := Buffer(w * h * 4)
-        scan := DllCall("gdi32\GetDIBits", "Ptr", memdc, "Ptr", bmp, "UInt", 0, "UInt", h, "Ptr", bits, "Ptr", bmi, "UInt", 0)
-        if (scan != h)
-            return false
-        width := w, height := h
-        return true
-    } catch {
-        return false
-    } finally {
-        if bmp {
-            if old
-                DllCall("gdi32\SelectObject", "Ptr", memdc, "Ptr", old)
-            DllCall("gdi32\DeleteObject", "Ptr", bmp)
-        }
-        if memdc
-            DllCall("gdi32\DeleteDC", "Ptr", memdc)
-        if hdc
-            DllCall("user32\ReleaseDC", "Ptr", 0, "Ptr", hdc)
-    }
-}
-
 ; 判断搜索矩形是否完全在虚拟屏幕之外（不确定时返回 false，交 PixelSearch 自身兜底）
 _SearchRectOffScreen(FX1, FY1, FX2, FY2) {
     try {

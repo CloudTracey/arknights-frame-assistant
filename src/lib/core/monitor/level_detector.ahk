@@ -103,16 +103,10 @@ class LevelDetector {
                 this._SetInLevel(false)
                 return
             }
-            ; 单次捕获客户区位图（替代逐点 PixelSearch）
-            if !SafeCaptureClientRect(&bits, &cw, &ch) {
-                _LogSearchError("ScreenCapture", "客户区位图捕获失败")
-                this._SetInLevel(false)
-                return
-            }
             hitCount := 0
             detail := ""
             for obj in this.Objects {
-                matched := this._MatchObject(obj, ww, wh, cw, ch, bits)
+                matched := this._MatchObject(obj, ww, wh)
                 if matched
                     hitCount++
                 detail .= obj.Name ": " (matched ? "✓" : "✗") "  "
@@ -130,39 +124,15 @@ class LevelDetector {
         }
     }
 
-    ; 匹配单个对象：在捕获位图（BGRA）内扫描区域，任一目标颜色命中即算对象命中
-    static _MatchObject(obj, ww, wh, cw, ch, bits) {
-        x1 := Max(0, Min(Round(ww * obj.LX), Round(ww * obj.RX)))
-        x2 := Min(cw - 1, Max(Round(ww * obj.LX), Round(ww * obj.RX)))
-        y1 := Max(0, Min(Round(wh * obj.UY), Round(wh * obj.DY)))
-        y2 := Min(ch - 1, Max(Round(wh * obj.UY), Round(wh * obj.DY)))
-        if (x1 > x2 || y1 > y2)
-            return false
+    static _MatchObject(obj, ww, wh) {
+        LX := ww * obj.LX, RX := ww * obj.RX, UY := wh * obj.UY, DY := wh * obj.DY
         for color in obj.Colors {
             v := color.V
             if (obj.Name = "TextInLevel" && (ww < 1600 || wh < 900))
                 v := Max(v, 20)
-            cr := (color.C >> 16) & 0xFF
-            cg := (color.C >> 8) & 0xFF
-            cb := color.C & 0xFF
-            loop (y2 - y1 + 1) {
-                rowBase := ((y1 + A_Index - 1) * cw + x1) * 4
-                found := false
-                loop (x2 - x1 + 1) {
-                    i := rowBase + (A_Index - 1) * 4
-                    pB := NumGet(bits, i, "UChar")
-                    pG := NumGet(bits, i + 1, "UChar")
-                    pR := NumGet(bits, i + 2, "UChar")
-                    if (Abs(pR - cr) <= v && Abs(pG - cg) <= v && Abs(pB - cb) <= v) {
-                        found := true
-                        break
-                    }
-                }
-                if found
-                    return true
-            }
+            if SafePixelSearch(&FoundX, &FoundY, LX, UY, RX, DY, color.C, v)
+                return true
         }
         return false
     }
 }
-
