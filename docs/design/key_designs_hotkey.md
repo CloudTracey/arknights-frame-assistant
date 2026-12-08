@@ -107,7 +107,7 @@
 | `ExitButton` | 左上角 | 灰阶 `0x868686`/`0x8C8C8C`/`0x555555`/`0x515151`，与其他模式的深红 `0xB72518`/`0xBF2719`/`0x74180F`/`0x6F160F`、黄绿 `0xD0CF67`/`0xD9D86B`/`0x848341`/`0x7E7E3F`，共 12 色 V5 |
 | `PauseButton` | 右上角 | 白 `0xFFFFFF` + `0xF5F5F5`，V2 |
 
-**投票而非单点判定是刻意的**：v1.7.2 起默认容差由 3 提到 5/10、关卡内文本识别线加宽，是以误识别率为代价适应更多窗口/屏幕配置——"至少 2 个对象命中"正是挡住单点误识别的那道闸。检测前临时 `SetThreadDpiAwarenessContext(-3)`（`finally` 还原），并**一次 `SafeCaptureClientRect()` 抓整张客户区位图后按 BGRA 在内存里扫描**，替代逐对象逐色的 `PixelSearch`（16 次 GDI 往返 → 1 次），压缩轮询忙碌段、降低与高频输入流的线程争用。窗口不存在→复位为不在关卡；窗口未激活→跳过（保持现有状态，回前台自愈）；抓图失败→按未命中处理。
+**投票而非单点判定是刻意的**：v1.7.2 起默认容差由 3 提到 5/10、关卡内文本识别线加宽，是以误识别率为代价适应更多窗口/屏幕配置——"至少 2 个对象命中"正是挡住单点误识别的那道闸。检测前临时 `SetThreadDpiAwarenessContext(-3)`（`finally` 还原），单拍对每个对象按其区域调用 `SafePixelSearch`（多色 OR 即多次调用，最多 16 次），**不自建抓屏、不做内存扫描**：抓屏内存由 AHK 内部管理，GDI 失败由 `SafePixelSearch` 兜成"未命中"。窗口不存在→复位为不在关卡；窗口未激活→跳过（保持现有状态，回前台自愈）；搜索失败→按未命中处理。
 
 `GuardInLevel` 读 `LevelDetector.IsInLevel()` 判定（无瞬时像素检测）。`ActionCeaseOperations`（放弃行动）只发 `battleLeftPopup`、`ActionBack`（返回上级菜单）只发 ESC——两者功能分离于 v1.6.1；`BackCeaseOperations`（Important 配置项，默认关闭）开启后 `ActionBack` 在 ESC 后补发 `battleLeftPopup`，还原旧版"放弃行动"行为。
 
