@@ -45,6 +45,11 @@
 
 **保存生命周期**：`SettingsService` 保存/应用/重置前发布 `HotkeyOff`/`UnsetSwitchKey`（Legacy）；成功经 `SettingsSaved/Applied/Reset` 触发 `_HandleSettingsSavedOrApplied()`（`EnableByTab` + `SetSwitchKey`），失败则由 `_SaveOrApply`/`Reset()` 调 `HotkeyService.RestoreAfterSaveFailure()`，按 INI/JSON 的持久化值重建热键，避免保存失败后热键一直关闭。`HotkeyState` 为否（用户主动禁用）时只恢复 SwitchHotkey。
 
+## 游戏内嵌网页窗口
+快捷操作和卫戍协议的「返回上级菜单」在 `HotkeySchema` 中标记为 `additionalWindow`。热键服务为当前分组的标记项补登记平台窗口绑定，沿用原动作的按住、连按和抬起规则。一般按键透传，触发时核实当前平台窗口属于已登记的游戏客户端。中键只在客户端注册表最近一次识别出的网页仍为前台且鼠标位于其中时拦截。刚切入网页、前台记录尚未刷新时，中键可能仍按原生行为处理。改绑、切换方案或禁用时按原注册条件清理网页绑定。
+
+网页返回保持焦点并发送 Esc；绑定本身为 Esc 时由原键透传，绑定中键时在松开后确认焦点和鼠标仍在原网页，再发送 Esc。游戏主窗口继续使用原有返回动作和「使用返回上级菜单放弃行动」设置。
+
 ## 游戏音量热键
 
 （`hotkey_schema.ahk` + `constants.ahk` + `hotkey_actions.ahk` + `core/audio/volume_controller.ahk`）
