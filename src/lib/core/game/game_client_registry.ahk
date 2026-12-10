@@ -14,6 +14,22 @@ class GameClientRegistry {
     static _RefreshScheduled := false
     static _RefreshInProgress := false
 
+    static AdditionalMouseWindow := 0
+    static ADDITIONAL_WINDOW := "ahk_exe PlatformProcess.exe"
+
+    static AdditionalWindowGamePid(hwnd) {
+        if !hwnd
+            return 0
+        owner := DllCall("GetAncestor", "Ptr", hwnd, "UInt", 3, "Ptr")
+        if (!owner || owner = hwnd)
+            return 0
+        try parentPid := ProcessGetParent(WinGetPID(hwnd))
+        catch TargetError
+            return 0
+        client := this.GetByPid(parentPid)
+        return IsObject(client) && client.hwnd = owner ? parentPid : 0
+    }
+
     ; 初始化
     static Init() {
         if (this._Initialized)
@@ -143,6 +159,15 @@ class GameClientRegistry {
         fgPid := 0
         DllCall("GetWindowThreadProcessId", "Ptr", fgHwnd, "UInt*", &fgPid)
         client := this.GetByPid(fgPid)
+        this.AdditionalMouseWindow := 0
+        if (fgHwnd && WinActive(this.ADDITIONAL_WINDOW) = fgHwnd) {
+            try {
+                if this.AdditionalWindowGamePid(fgHwnd)
+                    this.AdditionalMouseWindow := fgHwnd
+            } catch OSError as e {
+                Logger.Debug("Hotkey", "查询内嵌窗口失败：" e.Message)
+            }
+        }
         previousPid := this.ForegroundPid
         previousClient := this.GetByPid(previousPid)
         previousServerId := previousClient = "" ? "" : previousClient.serverId
