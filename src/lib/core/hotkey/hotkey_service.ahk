@@ -35,7 +35,7 @@ HotkeyContext(hotkeyName) {
 
 ; 附加窗口（游戏内嵌网页窗口）判定：只放行 additionalWindow 动作注册的键，其余键不触发、原样透传
 AdditionalSurfaceContext(hotkeyName) {
-    if !HotkeyService.AdditionalSurfaceKeys.Has(SurfaceKeyName(hotkeyName))
+    if !HotkeyService.IsAdditionalSurfaceKey(hotkeyName)
         return false
     pureKey := KeyForward.PureKeyName(hotkeyName)
     if IsMouseKey(pureKey) {
@@ -345,10 +345,18 @@ class HotkeyService {
         }
     }
 
-    ; 附加表面白名单按 SurfaceKeyName 登记
+    ; 附加窗口白名单按 SurfaceKeyName 登记
     static _MarkSurfaceKey(reg, profile) {
         if profile.HasOwnProp("AdditionalWindow")
             this.AdditionalSurfaceKeys[SurfaceKeyName(reg)] := true
+    }
+
+    ; 附加窗口放行的键
+    static IsAdditionalSurfaceKey(hotkeyName) {
+        key := SurfaceKeyName(hotkeyName)
+        if this.AdditionalSurfaceKeys.Has(key)
+            return true
+        return this._SwitchKey != "" && key = SurfaceKeyName(this._SwitchKey)
     }
 
     ; 启用热键
