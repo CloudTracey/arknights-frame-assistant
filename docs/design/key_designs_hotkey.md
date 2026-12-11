@@ -45,10 +45,20 @@
 
 **保存生命周期**：`SettingsService` 保存/应用/重置前发布 `HotkeyOff`/`UnsetSwitchKey`（Legacy）；成功经 `SettingsSaved/Applied/Reset` 触发 `_HandleSettingsSavedOrApplied()`（`EnableByTab` + `SetSwitchKey`），失败则由 `_SaveOrApply`/`Reset()` 调 `HotkeyService.RestoreAfterSaveFailure()`，按 INI/JSON 的持久化值重建热键，避免保存失败后热键一直关闭。`HotkeyState` 为否（用户主动禁用）时只恢复 SwitchHotkey。
 
-## 游戏内嵌网页窗口
-快捷操作和卫戍协议的「返回上级菜单」在 `HotkeySchema` 中标记为 `additionalWindow`。热键服务为当前分组的标记项补登记平台窗口绑定，沿用原动作的按住、连按和抬起规则。一般按键透传，触发时核实当前平台窗口属于已登记的游戏客户端。中键只在客户端注册表最近一次识别出的网页仍为前台且鼠标位于其中时拦截。刚切入网页、前台记录尚未刷新时，中键可能仍按原生行为处理。改绑、切换方案或禁用时按原注册条件清理网页绑定。
+## 游戏内嵌网页窗口（附加窗口）
 
-网页返回保持焦点并发送 Esc；绑定本身为 Esc 时由原键透传，绑定中键时在松开后确认焦点和鼠标仍在原网页，再发送 Esc。游戏主窗口继续使用原有返回动作和「使用返回上级菜单放弃行动」设置。
+（`core/game/game_client_registry.ahk` + `base/game_target.ahk` + `base/hotkey_schema.ahk` + `core/hotkey/hotkey_service.ahk`）
+
+游戏内的网页界面（罗德岛通讯频道、游戏公告等）由游戏启动的 `PlatformProcess.exe` 承载，窗口挂在游戏窗口下、随主窗口移动，使用上就是游戏 UI 的一部分。`GameClientRegistry` 在仲裁前台客户端时把它纳入模型：
+
+- **归属识别**：按「父进程 PID 属于某个游戏客户端」+「窗口根所有者就是该客户端主窗口」确认归属（`AdditionalWindowGamePid`）；识别不到时行为与未支持前完全一致。
+- **前台归属**：识别成功后 `ForegroundPid` 仍记为该客户端，`GameTarget` 继续绑定其主窗口，并登记「附加窗口」（`SetAdditionalSurface`/`AdditionalHwnd`）。进出网页不改变前台客户端，`ForegroundClientChanged` 不抖动；`GameTarget.IsActive()`/`IsForegroundCached()` 保持严格（只认主窗口），自动开局暂停/二倍速与关卡检测在网页前台时按切出处理。
+
+**热键作用域**：`HotkeyContext` 判断当前前台是附加窗口时，只放行 `HotkeySchema` 中标记 `additionalWindow` 的动作所绑定的键（注册时登记到 `HotkeyService.AdditionalSurfaceKeys`），其余键不触发、原样透传给网页。放行键沿用项目原有拦截规则：匹配 `GameKeys.GetInterceptPattern()` 的键（Esc、RButton、MButton 与所有游戏按键）被吞并由动作层合成，未匹配的键透传后叠加动作。
+
+**动作语义**：动作层不感知窗口，`ActionBack` 与游戏主窗口共用同一套 ESC 下发逻辑，返回效果与游戏内原生 Esc 一致（多层级窗口退回上级菜单，最后一层关闭窗口）。标记 `additionalWindow` 的动作在附加窗口执行时**不得激活主窗口**：合成的 Esc 会发给当前前台窗口，一旦先 `WinActivate` 主窗口，Esc 就落到主窗口、页面不返回（已实测）。该限制写在 `_WrapAction` 的激活条件里，不能删除。
+
+**中键与自动滚动**：中键是硬编码拦截键，网页内命中白名单时物理中键被吞，页面不会进入中键自动滚动状态（该状态下 Esc 只会退出滚动而不是返回），返回由动作层合成的 Esc 完成；未绑定返回动作时中键不触发，页面原生行为不受影响。
 
 ## 游戏音量热键
 

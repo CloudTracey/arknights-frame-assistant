@@ -3,7 +3,8 @@
 
 class HotkeySchema {
     ; id/nameKey/group/defaultKey 必填；descKey 为状态栏悬停说明（中文原文，可含 {1} 占位符）；
-    ; guarded/onUp/noActivate 为热键行为元数据；holdRepeat 为可选的按住连续触发标记；数组顺序即 GUI 显示顺序。
+    ; guarded/onUp/noActivate 为热键行为元数据；holdRepeat 为可选的按住连续触发标记；
+    ; additionalWindow 为可选标记：允许在游戏内嵌网页窗口（附加窗口）触发并执行；数组顺序即 GUI 显示顺序。
     ; group 的 combat/quick/strongHold 对应功能页，global 为所有功能页均启用的全局组。
     static Items := [
         ; ---- 常规作战 ----
