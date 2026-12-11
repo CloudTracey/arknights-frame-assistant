@@ -54,7 +54,7 @@
 - **归属识别**：按「父进程 PID 属于某个游戏客户端」+「窗口根所有者就是该客户端主窗口」确认归属（`AdditionalWindowGamePid`）；识别不到时行为与未支持前完全一致。
 - **前台归属**：识别成功后 `ForegroundPid` 仍记为该客户端，`GameTarget` 继续绑定其主窗口，并登记「附加窗口」（`SetAdditionalSurface`/`AdditionalHwnd`）。进出网页不改变前台客户端，`ForegroundClientChanged` 不抖动；`GameTarget.IsActive()`/`IsForegroundCached()` 保持严格（只认主窗口），自动开局暂停/二倍速与关卡检测在网页前台时按切出处理。
 
-**热键作用域**：`HotkeyContext` 判断当前前台是附加窗口时，只放行 `HotkeySchema` 中标记 `additionalWindow` 的动作所绑定的键（注册时登记到 `HotkeyService.AdditionalSurfaceKeys`），其余键不触发、原样透传给网页。放行键沿用项目原有拦截规则：匹配 `GameKeys.GetInterceptPattern()` 的键（Esc、RButton、MButton 与所有游戏按键）被吞并由动作层合成，未匹配的键透传后叠加动作。
+**热键作用域**：`HotkeyContext` 判断当前前台是附加窗口时，只放行 `HotkeySchema` 中标记 `additionalWindow` 的动作所绑定的键（注册时按 `SurfaceKeyName`——去掉 `~`/`$` 行为前缀、保留修饰符——登记到 `HotkeyService.AdditionalSurfaceKeys`；不能按 `PureKeyName` 归并，否则 `F8` 与 `^F8` 会互相放行），其余键不触发、原样透传给网页。放行键沿用项目原有拦截规则：匹配 `GameKeys.GetInterceptPattern()` 的键（Esc、RButton、MButton 与所有游戏按键）被吞并由动作层合成，未匹配的键透传后叠加动作。
 
 **动作语义**：动作层不感知窗口，`ActionBack` 与游戏主窗口共用同一套 ESC 下发逻辑，返回效果与游戏内原生 Esc 一致（多层级窗口退回上级菜单，最后一层关闭窗口）。标记 `additionalWindow` 的动作在附加窗口执行时**不得激活主窗口**：合成的 Esc 会发给当前前台窗口，一旦先 `WinActivate` 主窗口，Esc 就落到主窗口、页面不返回（已实测）。该限制写在 `_WrapAction` 的激活条件里，不能删除。
 

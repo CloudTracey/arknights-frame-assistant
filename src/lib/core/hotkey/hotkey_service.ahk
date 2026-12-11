@@ -35,14 +35,18 @@ HotkeyContext(hotkeyName) {
 
 ; 附加窗口（游戏内嵌网页窗口）判定：只放行 additionalWindow 动作注册的键，其余键不触发、原样透传
 AdditionalSurfaceContext(hotkeyName) {
-    pureKey := KeyForward.PureKeyName(hotkeyName)
-    if (pureKey = "" || !HotkeyService.AdditionalSurfaceKeys.Has(pureKey))
+    if !HotkeyService.AdditionalSurfaceKeys.Has(SurfaceKeyName(hotkeyName))
         return false
+    pureKey := KeyForward.PureKeyName(hotkeyName)
     if IsMouseKey(pureKey) {
         MouseGetPos(, , &hoverHwnd)
         return hoverHwnd = GameTarget.AdditionalHwnd()
     }
     return true
+}
+
+SurfaceKeyName(hotkeyName) {
+    return StrLower(RegExReplace(hotkeyName, "^[~$]+"))
 }
 
 ; 前台可能是尚未完成归属识别的内嵌网页窗口：补一次异步识别
@@ -316,19 +320,19 @@ class HotkeyService {
         pureKey := KeyForward.PureKeyName(hotkeyValue)
         skipHoldGate := profile.HasOwnProp("HoldRepeat") && profile.HoldRepeat
         callback := this._WrapAction(profile.Fn, skipHoldGate, profile.HasOwnProp("NoActivate"))
-        if profile.HasOwnProp("AdditionalWindow")
-            this.AdditionalSurfaceKeys[pureKey] := true
         if (profile.HasOwnProp("OnUp") && !InStr(hotkeyValue, "Wheel")) {
             HoldGuard.MarkUngated(pureKey)
             reg := (hotkeyValue ~= pattern) ? hotkeyValue " Up" : "~" hotkeyValue " Up"
             Hotkey(reg, callback, "On")
             HotkeyService.ActiveHotkeys.Set(reg, reg)
+            this._MarkSurfaceKey(reg, profile)
             return
         }
         intercept := hotkeyValue ~= pattern
         reg := intercept ? hotkeyValue : "~" hotkeyValue
         Hotkey(reg, callback, "On")
         HotkeyService.ActiveHotkeys.Set(reg, reg)
+        this._MarkSurfaceKey(reg, profile)
         shouldRegisterUp := !InStr(hotkeyValue, "Wheel") && !(profile.HasOwnProp("OnUp"))
         if shouldRegisterUp {
             upCallback := (profile.HasOwnProp("Guarded") && intercept)
@@ -337,7 +341,14 @@ class HotkeyService {
             upReg := intercept ? hotkeyValue " Up" : "~" hotkeyValue " Up"
             Hotkey(upReg, upCallback, "On")
             HotkeyService.ActiveHotkeys.Set(upReg, upReg)
+            this._MarkSurfaceKey(upReg, profile)
         }
+    }
+
+    ; 附加表面白名单按 SurfaceKeyName 登记
+    static _MarkSurfaceKey(reg, profile) {
+        if profile.HasOwnProp("AdditionalWindow")
+            this.AdditionalSurfaceKeys[SurfaceKeyName(reg)] := true
     }
 
     ; 启用热键
