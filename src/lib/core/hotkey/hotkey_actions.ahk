@@ -766,14 +766,6 @@ class HotkeyActions {
     ; 返回上级菜单
     static ActionBack(ThisHotkey) {
         Logger.Info("HotkeyActions", "ActionBack 执行，key=" KeyForward.PureKeyName(ThisHotkey))
-        if (hwnd := WinActive(GameClientRegistry.ADDITIONAL_WINDOW)) {
-            pureKey := KeyForward.PureKeyName(ThisHotkey)
-            if (pureKey = "mbutton" && HoldGuard.IsHolding(pureKey)) {
-                HoldGuard.RegisterTail(pureKey, SendWebBack)
-            } else if !RegExMatch(ThisHotkey, "i)^[~*$]*(Esc|Escape)$")
-                Send "{Escape}"
-            return
-        }
         GameKeys.MarkInjectedPress("Escape")
         Send "{ESC Down}"
         ; 勾选"使用“返回上级菜单”放弃行动"时，ESC 后补发 battleLeftPopup（还原旧版放弃行动行为）
@@ -790,14 +782,6 @@ class HotkeyActions {
         }
         if InStr(ThisHotkey, "Wheel")
             return
-
-        SendWebBack() {
-            MouseGetPos(, , &hoverHwnd)
-            if (hoverHwnd = hwnd && WinActive("ahk_id " hwnd)) {
-                Logger.Info("HotkeyActions", "网页中键松开，发送返回 hwnd=" hwnd)
-                Send "{Escape}"
-            }
-        }
     }
     ; 基建快速收取
     static ActionHarvest(ThisHotkey) {

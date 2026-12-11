@@ -12,9 +12,16 @@ HotkeyContext(hotkeyName) {
         if KeyForward.DownHandled.Has(pureKey)
             return true
     }
+    ; 附加窗口（游戏内嵌网页窗口）：只放行 additionalWindow 动作绑定的键
+    if GameTarget.IsAdditionalSurfaceForeground()
+        return AdditionalSurfaceContext(hotkeyName)
     ; 鼠标键/滚轮：悬停判定
-    if IsMouseKey(pureKey)
-        return IsMouseInClient()
+    if IsMouseKey(pureKey) {
+        if IsMouseInClient()
+            return true
+        ScheduleSurfaceRefresh()
+        return false
+    }
     ; 键盘键：优先热路径廉价校验，未命中才回退 WinActive 判定并异步补识别
     if GameTarget.IsForegroundCached()
         return true
@@ -22,15 +29,26 @@ HotkeyContext(hotkeyName) {
         GameClientRegistry.ScheduleRefresh()
         return true
     }
+    ScheduleSurfaceRefresh()
     return HotkeyService.GetHoverOperate() && IsMouseInClient()
 }
 
-AdditionalWindowMouseContext(*) {
-    hwnd := GameClientRegistry.AdditionalMouseWindow
-    if (!hwnd || DllCall("GetForegroundWindow", "Ptr") != hwnd)
+; 附加窗口（游戏内嵌网页窗口）判定：只放行 additionalWindow 动作注册的键，其余键不触发、原样透传
+AdditionalSurfaceContext(hotkeyName) {
+    pureKey := KeyForward.PureKeyName(hotkeyName)
+    if (pureKey = "" || !HotkeyService.AdditionalSurfaceKeys.Has(pureKey))
         return false
-    MouseGetPos(, , &hoverHwnd)
-    return hoverHwnd = hwnd
+    if IsMouseKey(pureKey) {
+        MouseGetPos(, , &hoverHwnd)
+        return hoverHwnd = GameTarget.AdditionalHwnd()
+    }
+    return true
+}
+
+; 前台可能是尚未完成归属识别的内嵌网页窗口：补一次异步识别
+ScheduleSurfaceRefresh() {
+    if WinActive(GameClientRegistry.ADDITIONAL_WINDOW)
+        GameClientRegistry.ScheduleRefresh()
 }
 
 class HotkeyService {
@@ -67,8 +85,6 @@ class HotkeyService {
             if !this.ActionBindings.Has(item.id)
                 continue
             profile := {Fn: this.ActionBindings[item.id]}
-            if (item.HasOwnProp("additionalWindow") && item.additionalWindow)
-                profile.AdditionalWindow := true
             if (item.guarded)
                 profile.Guarded := true
             if (item.onUp)
@@ -77,6 +93,8 @@ class HotkeyService {
                 profile.NoActivate := true
             if (item.HasOwnProp("holdRepeat") && item.holdRepeat)
                 profile.HoldRepeat := true
+            if (item.HasOwnProp("additionalWindow") && item.additionalWindow)
+                profile.AdditionalWindow := true
             this.ActionCallbacks[item.id] := profile
         }
     }
@@ -248,7 +266,9 @@ class HotkeyService {
     static ActionCallbacks := Map()
 
     static ActiveHotkeys := Map()
-    static AdditionalWindowHotkeys := Map()
+
+    ; 允许在附加窗口（游戏内嵌网页窗口）触发的键：additionalWindow 动作注册时登记
+    static AdditionalSurfaceKeys := Map()
 
     ; 自定义按键注册信息：id -> {key, group, profile}
     static CustomProfiles := Map()
@@ -265,7 +285,7 @@ class HotkeyService {
                 Logger.Warn("Hotkey", "动作跳过：目标游戏窗口不存在（key=" KeyForward.PureKeyName(ThisHotkey) "）")
                 return
             }
-            if !noActivate && !GameTarget.IsActive() {
+            if !noActivate && !GameTarget.IsActive() && !GameTarget.IsAdditionalSurfaceForeground() {
                 GameTarget.Activate()
                 if !GameTarget.WaitActive(HotkeyService.ActivateTimeoutMs) {
                     Logger.Warn("Hotkey", "动作跳过：激活游戏窗口超时（key=" KeyForward.PureKeyName(ThisHotkey) "）")
@@ -296,22 +316,19 @@ class HotkeyService {
         pureKey := KeyForward.PureKeyName(hotkeyValue)
         skipHoldGate := profile.HasOwnProp("HoldRepeat") && profile.HoldRepeat
         callback := this._WrapAction(profile.Fn, skipHoldGate, profile.HasOwnProp("NoActivate"))
-        webAction := profile.HasOwnProp("AdditionalWindow") ? this._WrapAction(profile.Fn, skipHoldGate, true) : 0
+        if profile.HasOwnProp("AdditionalWindow")
+            this.AdditionalSurfaceKeys[pureKey] := true
         if (profile.HasOwnProp("OnUp") && !InStr(hotkeyValue, "Wheel")) {
             HoldGuard.MarkUngated(pureKey)
             reg := (hotkeyValue ~= pattern) ? hotkeyValue " Up" : "~" hotkeyValue " Up"
             Hotkey(reg, callback, "On")
             HotkeyService.ActiveHotkeys.Set(reg, reg)
-            if webAction
-                this._RegisterAdditionalWindow(reg, webAction)
             return
         }
         intercept := hotkeyValue ~= pattern
         reg := intercept ? hotkeyValue : "~" hotkeyValue
         Hotkey(reg, callback, "On")
         HotkeyService.ActiveHotkeys.Set(reg, reg)
-        if webAction
-            this._RegisterAdditionalWindow(reg, webAction)
         shouldRegisterUp := !InStr(hotkeyValue, "Wheel") && !(profile.HasOwnProp("OnUp"))
         if shouldRegisterUp {
             upCallback := (profile.HasOwnProp("Guarded") && intercept)
@@ -320,60 +337,6 @@ class HotkeyService {
             upReg := intercept ? hotkeyValue " Up" : "~" hotkeyValue " Up"
             Hotkey(upReg, upCallback, "On")
             HotkeyService.ActiveHotkeys.Set(upReg, upReg)
-            if webAction
-                this._RegisterAdditionalWindow(upReg, upCallback)
-        }
-    }
-
-    static _RegisterAdditionalWindow(reg, fn) {
-        capture := KeyForward.PureKeyName(reg) = "mbutton"
-        if capture
-            HotIf(AdditionalWindowMouseContext)
-        else
-            HotIfWinActive(GameClientRegistry.ADDITIONAL_WINDOW)
-        try {
-            key := (capture ? "" : "~") LTrim(reg, "~")
-            Hotkey(key, OnKey, "On")
-            this.AdditionalWindowHotkeys[key] := true
-        } finally {
-            HotIf(HotkeyContext)
-        }
-
-        OnKey(key) {
-            hwnd := WinActive(GameClientRegistry.ADDITIONAL_WINDOW)
-            try {
-                if !GameClientRegistry.AdditionalWindowGamePid(hwnd)
-                    return
-            } catch OSError as e {
-                Logger.Warn("Hotkey", "无法确认内嵌窗口归属：" e.Message)
-                return
-            }
-            if IsMouseKey(KeyForward.PureKeyName(key)) {
-                MouseGetPos(, , &hoverHwnd)
-                if (hoverHwnd != hwnd)
-                    return
-            }
-            if KeyForward.PureKeyName(key) = "mbutton"
-                Logger.Info("Hotkey", "内嵌窗口中键 key=" key " hwnd=" hwnd)
-            fn.Call(key)
-        }
-    }
-
-    static _DisableAdditionalWindows() {
-        HotIfWinActive(GameClientRegistry.ADDITIONAL_WINDOW)
-        try {
-            for key in this.AdditionalWindowHotkeys {
-                if KeyForward.PureKeyName(key) = "mbutton"
-                    HotIf(AdditionalWindowMouseContext)
-                else
-                    HotIfWinActive(GameClientRegistry.ADDITIONAL_WINDOW)
-                try Hotkey(key, , "Off")
-                catch Error as e
-                    Logger.Error("Hotkey", "关闭内嵌窗口热键失败：" key " - " e.Message)
-            }
-            this.AdditionalWindowHotkeys.Clear()
-        } finally {
-            HotIf(HotkeyContext)
         }
     }
 
@@ -403,7 +366,6 @@ class HotkeyService {
 
     ; 禁用热键
     static HotkeyOff(silent := false, *) {
-        this._DisableAdditionalWindows()
         HotIf(HotkeyContext)
         for _ , hotkeyValue in HotkeyService.ActiveHotkeys {
             try Hotkey(hotkeyValue, , "Off")
@@ -411,6 +373,7 @@ class HotkeyService {
                 Logger.Error("Hotkey", "关闭热键失败：" hotkeyValue " - " e.Message)
         }
         HotkeyService.ActiveHotkeys := Map()
+        HotkeyService.AdditionalSurfaceKeys := Map()
         KeyForward.DownHandled.Clear()
         KeyForward.SuppressUp.Clear()
         KeyForward.InterceptedKeys.Clear()

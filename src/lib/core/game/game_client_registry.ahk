@@ -1,5 +1,6 @@
 ; == 游戏客户端实例注册表 ==
 ; 枚举运行中的 Arknights.exe 实例、维护 PID→区服缓存、仲裁前台客户端并发布事实事件；
+; 前台是游戏内嵌网页窗口时按归属登记为对应客户端的附加窗口；
 ; 枚举/路径查询是慢路径，热键路径不得进入本模块的 IO 方法。
 
 class GameClientRegistry {
@@ -14,13 +15,14 @@ class GameClientRegistry {
     static _RefreshScheduled := false
     static _RefreshInProgress := false
 
-    static AdditionalMouseWindow := 0
+    ; 游戏内嵌网页窗口（平台进程）：可归属到某个游戏客户端，作为该客户端的附加窗口
     static ADDITIONAL_WINDOW := "ahk_exe PlatformProcess.exe"
 
+    ; 返回内嵌网页窗口归属的游戏客户端 pid（不属于任何游戏客户端时返回 0）
     static AdditionalWindowGamePid(hwnd) {
         if !hwnd
             return 0
-        owner := DllCall("GetAncestor", "Ptr", hwnd, "UInt", 3, "Ptr")
+        owner := DllCall("GetAncestor", "Ptr", hwnd, "UInt", 3, "Ptr")  ; GA_ROOTOWNER
         if (!owner || owner = hwnd)
             return 0
         try parentPid := ProcessGetParent(WinGetPID(hwnd))
@@ -153,21 +155,22 @@ class GameClientRegistry {
         return false
     }
 
-    ; 仲裁前台客户端并更新 GameTarget
+    ; 仲裁前台客户端并更新 GameTarget；内嵌网页窗口按归属视为其客户端的附加窗口
     static _RefreshForeground() {
         fgHwnd := DllCall("GetForegroundWindow", "Ptr")
         fgPid := 0
         DllCall("GetWindowThreadProcessId", "Ptr", fgHwnd, "UInt*", &fgPid)
         client := this.GetByPid(fgPid)
-        this.AdditionalMouseWindow := 0
+
+        surfacePid := 0
         if (fgHwnd && WinActive(this.ADDITIONAL_WINDOW) = fgHwnd) {
-            try {
-                if this.AdditionalWindowGamePid(fgHwnd)
-                    this.AdditionalMouseWindow := fgHwnd
-            } catch OSError as e {
-                Logger.Debug("Hotkey", "查询内嵌窗口失败：" e.Message)
-            }
+            try surfacePid := this.AdditionalWindowGamePid(fgHwnd)
+            catch OSError as e
+                Logger.Debug("GameClientRegistry", "查询内嵌窗口归属失败：" e.Message)
+            if (surfacePid)
+                client := this.GetByPid(surfacePid)
         }
+
         previousPid := this.ForegroundPid
         previousClient := this.GetByPid(previousPid)
         previousServerId := previousClient = "" ? "" : previousClient.serverId
@@ -175,6 +178,10 @@ class GameClientRegistry {
         if (client != "") {
             this.ForegroundPid := client.pid
             GameTarget.Bind(client.hwnd, client.pid, client.exePath, client.serverId)
+            if (surfacePid)
+                GameTarget.SetAdditionalSurface(fgHwnd, surfacePid)
+            else
+                GameTarget.ClearAdditionalSurface()
         } else {
             this.ForegroundPid := 0
             GameTarget.Unbind()
