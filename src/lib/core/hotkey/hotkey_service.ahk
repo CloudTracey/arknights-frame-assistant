@@ -399,16 +399,6 @@ class HotkeyService {
         HotIf
     }
 
-    ; 禁用指定组的热键：直接按 ActiveHotkeys（注册表本身）注销，避免注销条件与注册条件不对称
-    static DisableGroup(groupMap) {
-        this._DisableAdditionalWindows()
-        HotIf(HotkeyContext)
-        for reg, _ in this.ActiveHotkeys
-            try Hotkey(reg, , "Off")
-        this.ActiveHotkeys := Map()
-        HotIf
-    }
-
     ; 构建热键明细列表（日志用）
     static _BuildDetailList(keyMap) {
         list := ""

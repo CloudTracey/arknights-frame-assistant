@@ -82,7 +82,7 @@
 - **非拦截键的 Up 变体必须带 `~`**：AHK 的防卡键分支规定——down 变体条件不成立、而同键存在**启用中的吞键 Up 变体**时，down 也会被一并吞掉（`hook.cpp` 中 `hotkey_to_fire_upon_release` 分支；Up 变体带 `~` 即 `fire_with_no_suppress`，放行 down）。若漏掉 `~`，该键在非游戏窗口会被钩子静默吞掉：AFA 侧一条日志都没有，用户看到的是「按键在其它窗口失灵」（返回值窗口恢复，因为 down 变体条件重新成立）。
 - `SuppressUp` 标志（**键级 Map**，按 pureKey 记录，非全局布尔）防 Send 注入的 up 被钩子重新捕获触发 Up 变体导致无限递归。
 - 键名规范化：`PureKeyName` 保留左右修饰键（`<SHIFT`→`lshift`、`>SHIFT`→`rshift`）且统一大小写（防 `a/A` 拼写不一致漏发 Up），`InterceptedKeys` 关闭大小写敏感。
-- `_RegisterOne()` 为所有非滚轮动作键注册 `X Up` 变体（类静态方法引用需 `.Bind(KeyForward)`）：拦截键用 `ActionUpForward` 补发 up，其余用 `_WrapUpHold` 结算按住周期，`~` 前缀与 down 变体一致；`DisableGroup()` 按注册串逐条注销。
+- `_RegisterOne()` 为所有非滚轮动作键注册 `X Up` 变体（类静态方法引用需 `.Bind(KeyForward)`）：拦截键用 `ActionUpForward` 补发 up，其余用 `_WrapUpHold` 结算按住周期，`~` 前缀与 down 变体一致；`HotkeyOff()` 按注册串逐条注销。
 - 失焦边界（按住修饰键 Alt+Tab 切走再松开）已由 DownHandled 机制解决。
 - 守卫判定读 `LevelDetector.IsInLevel()`（无像素检测、无 DPI 切换）。
 - 拦截日志用 Info 级别（同一按住周期经 `InterceptedKeys` 去重，避免 key repeat 刷屏）；**滚轮无 down/up 状态不写 `InterceptedKeys`，另按 100ms 时间窗节流 `KeyForward.ShouldLogGuard()`**——无极/高分辨率滚轮每次独立滚动都走拦截路径，若逐条落盘会形成每档位一次文件 IO 的洪峰，刷爆日志轨。
