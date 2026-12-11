@@ -3,7 +3,8 @@
 
 class HotkeySchema {
     ; id/nameKey/group/defaultKey 必填；descKey 为状态栏悬停说明（中文原文，可含 {1} 占位符）；
-    ; guarded/onUp/noActivate 为热键行为元数据；holdRepeat 为可选的按住连续触发标记；数组顺序即 GUI 显示顺序。
+    ; guarded/onUp/noActivate 为热键行为元数据；holdRepeat 为可选的按住连续触发标记；
+    ; additionalWindow 为可选标记：允许在游戏内嵌网页窗口（附加窗口）触发并执行；数组顺序即 GUI 显示顺序。
     ; group 的 combat/quick/strongHold 对应功能页，global 为所有功能页均启用的全局组。
     static Items := [
         ; ---- 常规作战 ----
@@ -27,7 +28,7 @@ class HotkeySchema {
         {id: "CeaseOperations", nameKey: "放弃行动", descKey: "放弃当前作战", group: "quick", defaultKey: "", guarded: false, onUp: false, noActivate: false},
         {id: "Skip", nameKey: "跳过招募动画/剧情", descKey: "快速移动鼠标点击右上角的跳过按钮", group: "quick", defaultKey: "", guarded: false, onUp: false, noActivate: false},
         {id: "CollectCollectibles", nameKey: "肉鸽收取道具", descKey: "快速移动鼠标点击集成战略的“收下”按钮", group: "quick", defaultKey: "", guarded: false, onUp: false, noActivate: false},
-        {id: "Back", nameKey: "返回上级菜单", descKey: "模拟点击ESC键，返回上一级菜单", group: "quick", defaultKey: "", guarded: false, onUp: false, noActivate: false},
+        {id: "Back", nameKey: "返回上级菜单", descKey: "模拟点击ESC键，返回上一级菜单", group: "quick", defaultKey: "", guarded: false, onUp: false, noActivate: false, additionalWindow: true},
         ; ---- 卫戍协议 ----
         {id: "CheckEnemies", nameKey: "查看敌人", descKey: "查看敌人信息", group: "strongHold", defaultKey: "", guarded: false, onUp: false, noActivate: false},
         {id: "DispatchCenter", nameKey: "调度中心", descKey: "打开调度中心（商店）", group: "strongHold", defaultKey: "", guarded: false, onUp: false, noActivate: false},
@@ -41,12 +42,12 @@ class HotkeySchema {
         {id: "StrongHoldProtocolOneClickRetreat", nameKey: "一键撤退", descKey: "点击鼠标位置单位后自动撤退", group: "strongHold", defaultKey: "", guarded: false, onUp: false, noActivate: false},
         {id: "OneClickSell", nameKey: "一键出售/销毁", descKey: "点击鼠标位置干员/装备后自动出售/销毁", group: "strongHold", defaultKey: "", guarded: false, onUp: false, noActivate: false},
         {id: "OneClickPurchase", nameKey: "一键购买", descKey: "模拟双击左键，购买调度中心商店中的单位", group: "strongHold", defaultKey: "", guarded: false, onUp: false, noActivate: false},
-        {id: "StrongHoldProtocolBack", nameKey: "返回上级菜单", descKey: "模拟点击ESC键，返回上一级菜单", group: "strongHold", defaultKey: "", guarded: false, onUp: false, noActivate: false},
+        {id: "StrongHoldProtocolBack", nameKey: "返回上级菜单", descKey: "模拟点击ESC键，返回上一级菜单", group: "strongHold", defaultKey: "", guarded: false, onUp: false, noActivate: false, additionalWindow: true},
         ; ---- 全局（常规作战、快捷操作、卫戍协议三个功能页均启用，不受标签页切换影响） ----
         {id: "AutoBeginPauseSwitch", nameKey: "开局自动暂停开关", descKey: "切换「开局自动暂停」的开关", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true},
         {id: "AutoBeginSpeedSwitch", nameKey: "开局自动二倍速开关", descKey: "切换「开局自动二倍速」的开关", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true},
         {id: "AutoBeginPauseHold", nameKey: "按住开局暂停", descKey: "在关卡加载时按住，进入关卡后会自动暂停（不受「启用开局自动暂停」勾选与否的影响）", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true},
-        {id: "TogglePlan", nameKey: "「切换常规/卫戍方案」快捷键", descKey: "在常规方案与卫戍协议方案之间切换", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true},
+        {id: "TogglePlan", nameKey: "「切换常规/卫戍方案」快捷键", descKey: "在常规方案与卫戍协议方案之间切换", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true, additionalWindow: true},
         {id: "VolumeUp", nameKey: "提高音量", descKey: "提高游戏客户端在 Windows 音量合成器中的音量", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true, holdRepeat: true},
         {id: "VolumeDown", nameKey: "降低音量", descKey: "降低游戏客户端在 Windows 音量合成器中的音量", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true, holdRepeat: true},
         {id: "VolumeMute", nameKey: "静音", descKey: "切换游戏客户端的静音状态", group: "global", defaultKey: "", guarded: false, onUp: false, noActivate: true}

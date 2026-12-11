@@ -12,9 +12,16 @@ HotkeyContext(hotkeyName) {
         if KeyForward.DownHandled.Has(pureKey)
             return true
     }
+    ; 附加窗口（游戏内嵌网页窗口）：只放行 additionalWindow 动作绑定的键
+    if GameTarget.IsAdditionalSurfaceForeground()
+        return AdditionalSurfaceContext(hotkeyName)
     ; 鼠标键/滚轮：悬停判定
-    if IsMouseKey(pureKey)
-        return IsMouseInClient()
+    if IsMouseKey(pureKey) {
+        if IsMouseInClient()
+            return true
+        ScheduleSurfaceRefresh()
+        return false
+    }
     ; 键盘键：优先热路径廉价校验，未命中才回退 WinActive 判定并异步补识别
     if GameTarget.IsForegroundCached()
         return true
@@ -22,7 +29,30 @@ HotkeyContext(hotkeyName) {
         GameClientRegistry.ScheduleRefresh()
         return true
     }
+    ScheduleSurfaceRefresh()
     return HotkeyService.GetHoverOperate() && IsMouseInClient()
+}
+
+; 附加窗口（游戏内嵌网页窗口）判定：只放行 additionalWindow 动作注册的键，其余键不触发、原样透传
+AdditionalSurfaceContext(hotkeyName) {
+    if !HotkeyService.IsAdditionalSurfaceKey(hotkeyName)
+        return false
+    pureKey := KeyForward.PureKeyName(hotkeyName)
+    if IsMouseKey(pureKey) {
+        MouseGetPos(, , &hoverHwnd)
+        return hoverHwnd = GameTarget.AdditionalHwnd()
+    }
+    return true
+}
+
+SurfaceKeyName(hotkeyName) {
+    return StrLower(RegExReplace(hotkeyName, "^[~$]+"))
+}
+
+; 前台可能是尚未完成归属识别的内嵌网页窗口：补一次异步识别
+ScheduleSurfaceRefresh() {
+    if WinActive(GameClientRegistry.ADDITIONAL_WINDOW)
+        GameClientRegistry.ScheduleRefresh()
 }
 
 class HotkeyService {
@@ -67,6 +97,8 @@ class HotkeyService {
                 profile.NoActivate := true
             if (item.HasOwnProp("holdRepeat") && item.holdRepeat)
                 profile.HoldRepeat := true
+            if (item.HasOwnProp("additionalWindow") && item.additionalWindow)
+                profile.AdditionalWindow := true
             this.ActionCallbacks[item.id] := profile
         }
     }
@@ -239,6 +271,9 @@ class HotkeyService {
 
     static ActiveHotkeys := Map()
 
+    ; 允许在附加窗口（游戏内嵌网页窗口）触发的键：additionalWindow 动作注册时登记
+    static AdditionalSurfaceKeys := Map()
+
     ; 自定义按键注册信息：id -> {key, group, profile}
     static CustomProfiles := Map()
 
@@ -254,7 +289,7 @@ class HotkeyService {
                 Logger.Warn("Hotkey", "动作跳过：目标游戏窗口不存在（key=" KeyForward.PureKeyName(ThisHotkey) "）")
                 return
             }
-            if !noActivate && !GameTarget.IsActive() {
+            if !noActivate && !GameTarget.IsActive() && !GameTarget.IsAdditionalSurfaceForeground() {
                 GameTarget.Activate()
                 if !GameTarget.WaitActive(HotkeyService.ActivateTimeoutMs) {
                     Logger.Warn("Hotkey", "动作跳过：激活游戏窗口超时（key=" KeyForward.PureKeyName(ThisHotkey) "）")
@@ -290,12 +325,14 @@ class HotkeyService {
             reg := (hotkeyValue ~= pattern) ? hotkeyValue " Up" : "~" hotkeyValue " Up"
             Hotkey(reg, callback, "On")
             HotkeyService.ActiveHotkeys.Set(reg, reg)
+            this._MarkSurfaceKey(reg, profile)
             return
         }
         intercept := hotkeyValue ~= pattern
         reg := intercept ? hotkeyValue : "~" hotkeyValue
         Hotkey(reg, callback, "On")
         HotkeyService.ActiveHotkeys.Set(reg, reg)
+        this._MarkSurfaceKey(reg, profile)
         shouldRegisterUp := !InStr(hotkeyValue, "Wheel") && !(profile.HasOwnProp("OnUp"))
         if shouldRegisterUp {
             upCallback := (profile.HasOwnProp("Guarded") && intercept)
@@ -304,7 +341,22 @@ class HotkeyService {
             upReg := intercept ? hotkeyValue " Up" : "~" hotkeyValue " Up"
             Hotkey(upReg, upCallback, "On")
             HotkeyService.ActiveHotkeys.Set(upReg, upReg)
+            this._MarkSurfaceKey(upReg, profile)
         }
+    }
+
+    ; 附加窗口白名单按 SurfaceKeyName 登记
+    static _MarkSurfaceKey(reg, profile) {
+        if profile.HasOwnProp("AdditionalWindow")
+            this.AdditionalSurfaceKeys[SurfaceKeyName(reg)] := true
+    }
+
+    ; 附加窗口放行的键
+    static IsAdditionalSurfaceKey(hotkeyName) {
+        key := SurfaceKeyName(hotkeyName)
+        if this.AdditionalSurfaceKeys.Has(key)
+            return true
+        return this._SwitchKey != "" && key = SurfaceKeyName(this._SwitchKey)
     }
 
     ; 启用热键
@@ -340,6 +392,7 @@ class HotkeyService {
                 Logger.Error("Hotkey", "关闭热键失败：" hotkeyValue " - " e.Message)
         }
         HotkeyService.ActiveHotkeys := Map()
+        HotkeyService.AdditionalSurfaceKeys := Map()
         KeyForward.DownHandled.Clear()
         KeyForward.SuppressUp.Clear()
         KeyForward.InterceptedKeys.Clear()
@@ -362,15 +415,6 @@ class HotkeyService {
                     Logger.Error("Hotkey", "注册热键失败：key=" keyVar ", value=" hotkeyValue ", callback=" this.ActionCallbacks[keyVar].Fn.Name ", error=" e.Message)
             }
         }
-        HotIf
-    }
-
-    ; 禁用指定组的热键：直接按 ActiveHotkeys（注册表本身）注销，避免注销条件与注册条件不对称
-    static DisableGroup(groupMap) {
-        HotIf(HotkeyContext)
-        for reg, _ in this.ActiveHotkeys
-            try Hotkey(reg, , "Off")
-        this.ActiveHotkeys := Map()
         HotIf
     }
 

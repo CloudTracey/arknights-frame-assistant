@@ -45,6 +45,21 @@
 
 **保存生命周期**：`SettingsService` 保存/应用/重置前发布 `HotkeyOff`/`UnsetSwitchKey`（Legacy）；成功经 `SettingsSaved/Applied/Reset` 触发 `_HandleSettingsSavedOrApplied()`（`EnableByTab` + `SetSwitchKey`），失败则由 `_SaveOrApply`/`Reset()` 调 `HotkeyService.RestoreAfterSaveFailure()`，按 INI/JSON 的持久化值重建热键，避免保存失败后热键一直关闭。`HotkeyState` 为否（用户主动禁用）时只恢复 SwitchHotkey。
 
+## 游戏内嵌网页窗口（附加窗口）
+
+（`core/game/game_client_registry.ahk` + `base/game_target.ahk` + `base/hotkey_schema.ahk` + `core/hotkey/hotkey_service.ahk`）
+
+游戏内的网页界面（罗德岛通讯频道、游戏公告等）由游戏启动的 `PlatformProcess.exe` 承载，窗口挂在游戏窗口下、随主窗口移动，使用上就是游戏 UI 的一部分。`GameClientRegistry` 在仲裁前台客户端时把它纳入模型：
+
+- **归属识别**：按「父进程 PID 属于某个游戏客户端」+「窗口根所有者就是该客户端主窗口」确认归属（`AdditionalWindowGamePid`）；识别不到时行为与未支持前完全一致。
+- **前台归属**：识别成功后 `ForegroundPid` 仍记为该客户端，`GameTarget` 继续绑定其主窗口，并登记「附加窗口」（`SetAdditionalSurface`/`AdditionalHwnd`）。进出网页不改变前台客户端，`ForegroundClientChanged` 不抖动；`GameTarget.IsActive()`/`IsForegroundCached()` 保持严格（只认主窗口），自动开局暂停/二倍速与关卡检测在网页前台时按切出处理。
+
+**热键作用域**：`HotkeyContext` 判断当前前台是附加窗口时，只放行 `HotkeySchema` 中标记 `additionalWindow` 的动作所绑定的键（注册时按 `SurfaceKeyName`——去掉 `~`/`$` 行为前缀、保留修饰符——登记到 `HotkeyService.AdditionalSurfaceKeys`；不能按 `PureKeyName` 归并，否则 `F8` 与 `^F8` 会互相放行），其余键不触发、原样透传给网页。**例外**：全局「启用/禁用热键」开关由 `SetSwitchKey` 单独注册、不经过 `_RegisterOne`，`HotkeyService.IsAdditionalSurfaceKey` 额外放行它（按 `SurfaceKeyName` 比对 `_SwitchKey`），否则网页里没法关掉热键。放行键沿用项目原有拦截规则：匹配 `GameKeys.GetInterceptPattern()` 的键（Esc、RButton、MButton 与所有游戏按键）被吞并由动作层合成，未匹配的键透传后叠加动作。
+
+**动作语义**：动作层不感知窗口，`ActionBack` 与游戏主窗口共用同一套 ESC 下发逻辑，返回效果与游戏内原生 Esc 一致（多层级窗口退回上级菜单，最后一层关闭窗口）。标记 `additionalWindow` 的动作在附加窗口执行时**不得激活主窗口**：合成的 Esc 会发给当前前台窗口，一旦先 `WinActivate` 主窗口，Esc 就落到主窗口、页面不返回（已实测）。该限制写在 `_WrapAction` 的激活条件里，不能删除。
+
+**中键与自动滚动**：中键是硬编码拦截键，网页内命中白名单时物理中键被吞，页面不会进入中键自动滚动状态（该状态下 Esc 只会退出滚动而不是返回），返回由动作层合成的 Esc 完成；未绑定返回动作时中键不触发，页面原生行为不受影响。
+
 ## 游戏音量热键
 
 （`hotkey_schema.ahk` + `constants.ahk` + `hotkey_actions.ahk` + `core/audio/volume_controller.ahk`）
@@ -67,7 +82,7 @@
 - **非拦截键的 Up 变体必须带 `~`**：AHK 的防卡键分支规定——down 变体条件不成立、而同键存在**启用中的吞键 Up 变体**时，down 也会被一并吞掉（`hook.cpp` 中 `hotkey_to_fire_upon_release` 分支；Up 变体带 `~` 即 `fire_with_no_suppress`，放行 down）。若漏掉 `~`，该键在非游戏窗口会被钩子静默吞掉：AFA 侧一条日志都没有，用户看到的是「按键在其它窗口失灵」（返回值窗口恢复，因为 down 变体条件重新成立）。
 - `SuppressUp` 标志（**键级 Map**，按 pureKey 记录，非全局布尔）防 Send 注入的 up 被钩子重新捕获触发 Up 变体导致无限递归。
 - 键名规范化：`PureKeyName` 保留左右修饰键（`<SHIFT`→`lshift`、`>SHIFT`→`rshift`）且统一大小写（防 `a/A` 拼写不一致漏发 Up），`InterceptedKeys` 关闭大小写敏感。
-- `_RegisterOne()` 为所有非滚轮动作键注册 `X Up` 变体（类静态方法引用需 `.Bind(KeyForward)`）：拦截键用 `ActionUpForward` 补发 up，其余用 `_WrapUpHold` 结算按住周期，`~` 前缀与 down 变体一致；`DisableGroup()` 按注册串逐条注销。
+- `_RegisterOne()` 为所有非滚轮动作键注册 `X Up` 变体（类静态方法引用需 `.Bind(KeyForward)`）：拦截键用 `ActionUpForward` 补发 up，其余用 `_WrapUpHold` 结算按住周期，`~` 前缀与 down 变体一致；`HotkeyOff()` 按注册串逐条注销。
 - 失焦边界（按住修饰键 Alt+Tab 切走再松开）已由 DownHandled 机制解决。
 - 守卫判定读 `LevelDetector.IsInLevel()`（无像素检测、无 DPI 切换）。
 - 拦截日志用 Info 级别（同一按住周期经 `InterceptedKeys` 去重，避免 key repeat 刷屏）；**滚轮无 down/up 状态不写 `InterceptedKeys`，另按 100ms 时间窗节流 `KeyForward.ShouldLogGuard()`**——无极/高分辨率滚轮每次独立滚动都走拦截路径，若逐条落盘会形成每档位一次文件 IO 的洪峰，刷爆日志轨。
