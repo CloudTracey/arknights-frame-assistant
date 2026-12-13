@@ -1,4 +1,4 @@
-# 测试清单：`test_bind_unity_main_window`
+# 测试清单：`finished_test_bind_unity_main_window`
 
 > 对应更改：`GameClientRegistry` 枚举游戏窗口时由 `ahk_exe Arknights.exe` 收窄为 `ahk_class UnityWndClass ahk_exe Arknights.exe`，只绑定 Unity 主窗口，避免游戏进程内其他可见顶层窗口（第三方叠加层等）按 Z 序排在前面而被误认为游戏窗口（#429）
 

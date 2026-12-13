@@ -101,8 +101,6 @@ class GameClientRegistry {
         try {
             newClients := Map()
             try {
-                ; 只取 Unity 主窗口：游戏进程里可能还有别的可见顶层窗口（第三方叠加层等），
-                ; 它们按 Z 序排在主窗口前面，不过滤会被当成游戏窗口，导致前台判断失效
                 hwnds := WinGetList("ahk_class UnityWndClass ahk_exe Arknights.exe")
                 for hwnd in hwnds {
                     try pid := WinGetPID("ahk_id " hwnd)
