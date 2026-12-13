@@ -29,6 +29,7 @@ class VolumeController {
     static _TargetVolume := 0
     static _TargetMuted := false
     static _TargetPid := 0
+    static _WebSessions := Map()  ; 上轮已确认的音频会话归属
     static _Known := Map()     ; 会话键 -> 上次 AFA 写入后的回读状态 {volume, muted}
     static _PollCallback := ""
     static _Throttle := Map()  ; 日志节流键 -> 上次输出时刻
@@ -339,11 +340,18 @@ class VolumeController {
             }
         }
         if (candidates.Length = 0) {
+            ; 没有已知会话时优先采用游戏主进程的音量
             for session in sessions {
+                if (session.isMain)
+                    candidates.Push(session)
+            }
+            if (candidates.Length = 0)
+                candidates := sessions
+            for session in candidates {
                 if (session.deviceId = defaultDeviceId)
                     return session
             }
-            return sessions[1]
+            return candidates[1]
         }
 
         defaultCandidates := []
@@ -369,6 +377,7 @@ class VolumeController {
 
     ; 枚举活动播放设备上的目标进程音频会话
     static _Scan(pid) {
+        webSessions := Map()
         result := {sessions: [], defaultDeviceId: "", errors: 0}
         enumerator := ComObject(this.CLSID_MMDeviceEnumerator, this.IID_IMMDeviceEnumerator)
 
@@ -428,7 +437,7 @@ class VolumeController {
                 loop sessionCount {
                     sessionIndex := A_Index - 1
                     try {
-                        session := this._ReadSession(sessionEnum, sessionIndex, pid, deviceId)
+                        session := this._ReadSession(sessionEnum, sessionIndex, pid, deviceId, webSessions)
                         if (IsObject(session))
                             result.sessions.Push(session)
                     } catch Error as e {
@@ -441,31 +450,75 @@ class VolumeController {
                 this._ThrottledWarn("device", "枚举输出设备失败：" e.Message)
             }
         }
+        this._WebSessions := webSessions
         return result
     }
 
+    ; 内嵌网页音频进程：游戏客户端 → PlatformProcess → QtWebEngineProcess
+    static _IsWebProcess(gamePid, sessionPid, webSessions, key?) {
+        if (IsSet(key)) {
+            id := gamePid "|" sessionPid "|" key
+            if (this._WebSessions.Has(id)) {
+                webSessions[id] := this._WebSessions[id]
+                return webSessions[id]
+            }
+        }
+        try name := ProcessGetName(sessionPid)
+        catch TargetError
+            return false
+        catch OSError as e {
+            if (!IsSet(key))
+                throw
+            this._ThrottledWarn("session_name", "无法识别音频会话进程 pid=" sessionPid "：" e.Message)
+            return false
+        }
+        owned := false
+        if (name = "QtWebEngineProcess.exe") {
+            try {
+                platformPid := ProcessGetParent(sessionPid)
+                owned := platformPid && ProcessGetParent(platformPid) = gamePid
+                    && ProcessGetName(platformPid) = "PlatformProcess.exe"
+            } catch TargetError {
+                return false
+            }
+        }
+        if (IsSet(key))
+            webSessions[id] := owned
+        return owned
+    }
+
     ; 读取单个会话
-    static _ReadSession(sessionEnum, index, pid, deviceId) {
+    static _ReadSession(sessionEnum, index, pid, deviceId, webSessions) {
         sessionPtr := 0
         ComCall(4, sessionEnum, "Int", index, "Ptr*", &sessionPtr := 0)
         if (!sessionPtr)
             throw Error("GetSession 返回空指针")
         session := ComValue(13, sessionPtr)
         control2 := ComObjQuery(session, this.IID_IAudioSessionControl2)
-        sessionPid := 0
-        ComCall(14, control2, "UInt*", &sessionPid := 0)
-        if (sessionPid != pid)
+        status := ComCall(14, control2, "UInt*", &sessionPid := 0)
+        isMain := (sessionPid = pid)
+        ; 共享会话返回的是创建者 PID，不能据此认定为游戏网页
+        if (!sessionPid || (!isMain && status != 0))
             return ""
         instanceIdPtr := 0
-        ComCall(13, control2, "Ptr*", &instanceIdPtr := 0)
+        try ComCall(13, control2, "Ptr*", &instanceIdPtr := 0)
+        catch OSError {
+            if (isMain || this._IsWebProcess(pid, sessionPid, webSessions))
+                throw
+            return ""
+        }
         instanceId := this._TakeCoTaskMemString(instanceIdPtr)
+        key := deviceId "|" instanceId
+        if (!isMain && !this._IsWebProcess(pid, sessionPid, webSessions, key))
+            return ""
         volumeObj := ComObjQuery(session, this.IID_ISimpleAudioVolume)
         level := 0.0
         ComCall(4, volumeObj, "Float*", &level := 0)
         muted := 0
         ComCall(6, volumeObj, "Int*", &muted := 0)
         return {
-            key: deviceId "|" instanceId,
+            key: key,
+            isMain: isMain,
             deviceId: deviceId,
             instanceId: instanceId,
             volume: this._ToPercent(level),
