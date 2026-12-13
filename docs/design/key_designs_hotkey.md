@@ -58,14 +58,18 @@
 
 **动作语义**：动作层不感知窗口，`ActionBack` 与游戏主窗口共用同一套 ESC 下发逻辑，返回效果与游戏内原生 Esc 一致（多层级窗口退回上级菜单，最后一层关闭窗口）。标记 `additionalWindow` 的动作在附加窗口执行时**不得激活主窗口**：合成的 Esc 会发给当前前台窗口，一旦先 `WinActivate` 主窗口，Esc 就落到主窗口、页面不返回（已实测）。该限制写在 `_WrapAction` 的激活条件里，不能删除。
 
-**中键与自动滚动**：中键是硬编码拦截键，网页内命中白名单时物理中键被吞，页面不会进入中键自动滚动状态（该状态下 Esc 只会退出滚动而不是返回），返回由动作层合成的 Esc 完成；未绑定返回动作时中键不触发，页面原生行为不受影响。
+**中键与自动滚动**：中键是硬编码拦截键，网页内命中白名单时物理中键被吞，页面不会进入中键自动滚动状态（该状态下 Esc 只会退出滚动而不是返回），返回由动作层合成的 Esc 完成；未绑定任何放行动作时中键不触发，页面原生行为不受影响。
 
 ## 游戏音量热键
 
 （`hotkey_schema.ahk` + `constants.ahk` + `hotkey_actions.ahk` + `core/audio/volume_controller.ahk`）
 
 - **元数据**：`HotkeySchema.Items` 中的 `VolumeUp` / `VolumeDown` / `VolumeMute`（`nameKey` 提高音量 / 降低音量 / 静音；`descKey` 三条状态栏说明），`group="global"`，默认 `defaultKey=""`，`guarded=false`、`onUp=false`、`noActivate=true`；`Constants.GlobalHotkeys := HotkeySchema.GetGroupMap("global")`（与开局开关/按住开局暂停同组，见[热键注册与拦截](#热键注册与拦截)）。
-- **生效范围**：常规作战、快捷操作、卫戍协议三个功能页都启用（`EnableByTab` 无条件启用 `GlobalHotkeys`）；特殊操作、自定义按键、其他设置为管理页，不切换热键组，音量热键保持上一功能页的启用状态。不做关卡守卫（关卡内外都可调音量）。
+- **生效范围**：常规作战、快捷操作、卫戍协议三个功能页都启用（`EnableByTab` 无条件启用 `GlobalHotkeys`）；特殊操作、自定义按键、其他设置为管理页，不切换热键组，音量热键保持上一功能页的启用状态。不做关卡守卫（关卡内外都可调音量）。三个动作均标记 `additionalWindow=true`，在已识别的内嵌网页上沿用同一客户端的音量控制。
+- **会话归属**：以 `GameTarget.Pid()` 指向的游戏进程为准。除主进程外，只接收由该游戏直接启动的 `PlatformProcess.exe` 所创建的 `QtWebEngineProcess.exe` 音频会话。网页失焦后会话仍可能存在，不能只看前台窗口。
+- **重复扫描**：`_WebSessions` 按游戏 PID、音频进程 PID、设备和会话实例保存上一轮的归属判断，匹配和不匹配都可复用。查询异常不写入本轮缓存。`_Known` 仍只记录成功写入后的音量和静音状态。新会话等原有 500 ms 轮询处理，首次播放前不保证已经静音。
+- **归属异常**：共享会话只返回创建者 PID，新增网页匹配不接收这类会话。实例标识读取失败时，不使用缓存，按进程关系核对归属。无关会话跳过，游戏和所属网页的错误继续由扫描层处理。正常扫描中若进程名暂时不可读，跳过该候选并在下一轮重新查询。
+- **音量基准**：没有已知会话时优先选主进程会话，主进程无会话时才用网页会话，同组优先默认设备。已有会话被手动调节时沿用原有偏离判定。
 - **冲突校验**：`HotkeyConflictValidator.FindAll()` 把 `Constants.GlobalHotkeys` **同时**并入常规组（Combat+Quick+Global+自定义常规）与卫戍组（StrongHold+Global+自定义卫戍）检查，因此与普通热键、SwitchHotkey、自定义按键的冲突都能报出；同对冲突跨组由 `seen` 去重。
 - **按住连续**：提高/降低音量在 schema 中标记 `holdRepeat=true`；`_RegisterOne` 把该标记传给 `_WrapAction(fn, skipHoldGate)`，动作级跳过 HoldGuard 按住去重，由 AHK/系统按键重复连续触发。只影响该动作，不改全局键级的 `HoldGuard` 状态；静音仍保留 HoldGuard 一次按键一步；滚轮每档触发一次。不另设自定义重复时长。
 - **媒体键**：不特殊拦截。用户手动把热键绑成 `Volume_Up`/`Volume_Down`/`Volume_Mute` 时仍按现有透传规则（不匹配游戏拦截正则即加 `~`），可能同时改变游戏应用音量与系统主音量并出现系统 OSD——这是已接受的取舍，ToolTip 只反映游戏应用音量。
