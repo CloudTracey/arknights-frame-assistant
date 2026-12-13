@@ -101,7 +101,7 @@ class GameClientRegistry {
         try {
             newClients := Map()
             try {
-                hwnds := WinGetList("ahk_exe Arknights.exe")
+                hwnds := WinGetList("ahk_class UnityWndClass ahk_exe Arknights.exe")
                 for hwnd in hwnds {
                     try pid := WinGetPID("ahk_id " hwnd)
                     catch Error
