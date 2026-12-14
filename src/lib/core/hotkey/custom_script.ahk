@@ -45,11 +45,11 @@ class CustomScriptEngine {
         return value
     }
 
-    ; 从存储文件直读全部条目并刷新编译缓存（慢路径）
-    static Reload() {
+    ; 从已提交快照刷新编译缓存（无 IO）
+    static Reload(entries) {
         this._InitBuiltins()
         this._Runtime := Map()
-        for entry in Config.ReadCustomHotkeys() {
+        for entry in entries {
             id := "CustomHotkey" entry.Index
             record := {valid: true, steps: [], type: entry.Type, message: ""}
             result := this.Validate(entry.Func, entry.Arg)

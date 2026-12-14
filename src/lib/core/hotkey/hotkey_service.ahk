@@ -191,16 +191,16 @@ class HotkeyService {
     ; 处理设置变更
     static _HandleSettingsChanged(data) {
         if (data.key = "HoverOperate")
-            this.SetHoverOperate(data.value == "1")
+            this.SetHoverOperate(SettingsService.GetCommitted().GetCustom("HoverOperate") == "1")
         else if (data.key = "SwitchHotkey")
             this.SetSwitchKey()
-        else if (Config.AllHotkeys.Has(data.key) && this.HotkeyState)
+        else if (Constants.KeyNames.Has(data.key) && this.HotkeyState)
             this.EnableByTab(this._ActiveTab)
     }
 
     ; 处理保存/应用/重置完成
     static _HandleSettingsSavedOrApplied() {
-        this.SetHoverOperate(Config.ReadCustomFromIni("HoverOperate") == "1")
+        this.SetHoverOperate(SettingsService.GetCommitted().GetCustom("HoverOperate") == "1")
         if (this.HotkeyState)
             this.EnableByTab(this._ActiveTab)
         this.SetSwitchKey()
@@ -367,8 +367,9 @@ class HotkeyService {
         GameKeys.InjectedPressKeys.Clear()
         HotIf(HotkeyContext)
         pattern := GameKeys.GetInterceptPattern()
+        committed := SettingsService.GetCommitted()
         for keyVar, _ in Constants.KeyNames {
-            hotkeyValue := Config.ReadHotkeyFromIni(keyVar)
+            hotkeyValue := committed.GetHotkey(keyVar)
             if (hotkeyValue != "" && this.ActionCallbacks.Has(keyVar)) {
                 try this._RegisterOne(hotkeyValue, this.ActionCallbacks[keyVar], pattern)
                 catch Error as e
@@ -407,8 +408,9 @@ class HotkeyService {
     static EnableGroup(groupMap) {
         HotIf(HotkeyContext)
         pattern := GameKeys.GetInterceptPattern()
+        committed := SettingsService.GetCommitted()
         for keyVar, _ in groupMap {
-            hotkeyValue := Config.ReadHotkeyFromIni(keyVar)
+            hotkeyValue := committed.GetHotkey(keyVar)
             if (hotkeyValue != "" && this.ActionCallbacks.Has(keyVar)) {
                 try this._RegisterOne(hotkeyValue, this.ActionCallbacks[keyVar], pattern)
                 catch Error as e
@@ -421,8 +423,9 @@ class HotkeyService {
     ; 构建热键明细列表（日志用）
     static _BuildDetailList(keyMap) {
         list := ""
+        committed := SettingsService.GetCommitted()
         for keyVar, _ in keyMap {
-            hotkeyValue := Config.ReadHotkeyFromIni(keyVar)
+            hotkeyValue := committed.GetHotkey(keyVar)
             if (hotkeyValue != "" && this.ActionCallbacks.Has(keyVar))
                 list .= keyVar "=" hotkeyValue ", "
         }
@@ -463,13 +466,12 @@ class HotkeyService {
 
     ; 内部：读取自定义按键并构建注册信息（慢路径）
     static _BuildCustomProfiles() {
-        CustomScriptEngine.Reload()
+        entries := SettingsService.GetCommitted().GetCustomHotkeys()
+        CustomScriptEngine.Reload(entries)
         this.CustomProfiles := Map()
-        for entry in Config.ReadCustomHotkeys() {
+        for entry in entries {
             id := "CustomHotkey" entry.Index
-            meta := HotkeySchema.CustomTypeProfiles.Has(entry.Type)
-                ? HotkeySchema.CustomTypeProfiles[entry.Type]
-                : HotkeySchema.CustomTypeProfiles["global"]
+            meta := HotkeySchema.CustomTypeProfiles[entry.Type]
             if entry.Key = "" || !CustomScriptEngine.IsRegistered(id) {
                 Logger.Info("Hotkey", "跳过自定义按键注册：" id "（未绑定或参数非法）")
                 continue
@@ -526,7 +528,7 @@ class HotkeyService {
     ; 设置热键启用/禁用快捷键
     static SetSwitchKey() {
         HotIf(HotkeyContext)
-        switchKey := Config.ReadCustomFromIni("SwitchHotkey")
+        switchKey := SettingsService.GetCommitted().GetCustom("SwitchHotkey")
         if (switchKey != "") {
             try {
                 Hotkey(switchKey, HotkeyService.SwitchHotkey.Bind(HotkeyService), "On")
