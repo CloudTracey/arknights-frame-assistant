@@ -1414,7 +1414,17 @@ class GuiManager {
         try {
             this._ApplySettingsChanged(data)
             this._SyncInitialValue(data.key)
+            if (this._InitialValues.Count > 0)
+                this._ReevaluateModifiedState()
         }
+    }
+
+    ; 内部：外部单键写入同步字段后，按控件与初始快照重新判断脏状态
+    static _ReevaluateModifiedState() {
+        if (this._AllControlsMatchSnapshot())
+            this.SetIsModifiedFalse()
+        else
+            this.SetIsModifiedTrue()
     }
 
     ; 内部：把变更值写回对应控件

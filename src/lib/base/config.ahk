@@ -865,7 +865,7 @@ class Config {
                 entries.Push({Section: section, Key: key, Value: value})
             }
             this._WriteIniEntriesAtomic(this.IniFile, entries)
-            return {success: true, message: ""}
+            return {success: true, message: "", value: value}
         } catch Error as e {
             Logger.Error("Config", "单键配置写入失败：" e.Message)
             return {success: false, message: I18n.T("配置文件写入失败：{1}", e.Message)}

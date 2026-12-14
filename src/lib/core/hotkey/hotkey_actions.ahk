@@ -636,20 +636,14 @@ class HotkeyActions {
     }
     ; 快捷切换开局暂停开关
     static ActionBeginPauseSwitch(ThisHotkey) {
-        currentValue := Config.GetImportant("AutoBeginPause")
-        newValue := (currentValue = "1") ? "0" : "1"
-        ; 只发布设置变更请求，由 SettingsService/临时处理器执行持久化与刷新
-        EventBus.Publish("SettingsValueChangeRequested", {key: "AutoBeginPause", value: newValue})
+        EventBus.Publish("SettingsToggleRequested", {key: "AutoBeginPause"})
         if InStr(ThisHotkey, "Wheel")
             return
     }
 
     ; 快捷切换开局自动二倍速开关
     static ActionBeginSpeedSwitch(ThisHotkey) {
-        currentValue := Config.GetImportant("AutoBeginSpeed")
-        newValue := (currentValue = "1") ? "0" : "1"
-        ; 只发布设置变更请求，由 SettingsService 执行持久化与刷新
-        EventBus.Publish("SettingsValueChangeRequested", {key: "AutoBeginSpeed", value: newValue})
+        EventBus.Publish("SettingsToggleRequested", {key: "AutoBeginSpeed"})
         if InStr(ThisHotkey, "Wheel")
             return
     }

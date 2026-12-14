@@ -2,13 +2,20 @@
 ; 配置写入唯一入口（单键写口 UpdatePersistedValue），负责配置加载/保存/应用/重置的编排。
 
 class SettingsService {
+    static _Committed := ""
+
     static Init() {
         EventBus.Subscribe("SettingsSaveRequested", (*) => this.Save())
         EventBus.Subscribe("SettingsApplyRequested", (*) => this.Apply())
         EventBus.Subscribe("SettingsCancelRequested", (*) => this.Cancel())
         EventBus.Subscribe("SettingsResetRequested", (*) => this.Reset())
-        EventBus.Subscribe("SettingsValueChangeRequested", (data) => this._HandleSettingsValueChangeRequested(data))
+        EventBus.Subscribe("SettingsToggleRequested", (data) => this._HandleSettingsToggleRequested(data))
         EventBus.Subscribe("ChangelogDismissRequested", (data) => this._HandleChangelogDismissRequested(data))
+    }
+
+    ; 当前已提交配置的只读快照
+    static GetCommitted() {
+        return this._Committed
     }
 
     ; 启动时加载设置
@@ -26,9 +33,20 @@ class SettingsService {
                 Logger.Warn("Settings", "回填主题设置失败：" themeBackfill.message)
         }
         Config.MigrateGamePaths()
+        this._Committed := this._CaptureCommitted()
         I18n.Init(Config.ReadImportantFromIni("Language"))
         Theme.Confirm(Config.ReadImportantFromIni("ThemeMode"))
         this._RefreshRuntime()
+    }
+
+    ; 内部：从当前工作副本建立已提交配置快照
+    static _CaptureCommitted() {
+        important := Map()
+        for key in Config.AllImportant
+            important[key] := Config.GetImportant(key)
+        if important.Has("Frame155")
+            important["Frame155"] := important["Frame"]
+        return CommittedSettings(Config.AllHotkeys, important, Config.AllCustom, Config.AllCustomHotkeys)
     }
 
     ; 内部：刷新与配置相关的运行时缓存
@@ -57,34 +75,38 @@ class SettingsService {
         if !result.success
             return result
 
+        committedValue := result.value
         if (key = "Frame") {
-            Config.SetImportant("Frame", value)
+            Config.SetImportant("Frame", committedValue)
         } else if (Config.AllHotkeys.Has(key)) {
-            Config.SetHotkey(key, value)
+            Config.SetHotkey(key, committedValue)
         } else if (Config.AllCustom.Has(key)) {
-            Config.SetCustom(key, value)
+            Config.SetCustom(key, committedValue)
         } else if (Config.AllImportant.Has(key)) {
-            Config.SetImportant(key, value)
+            Config.SetImportant(key, committedValue)
         }
+        this._Committed := this._Committed.WithValue(key, committedValue)
 
         if (key = "ThemeMode")
-            Theme.Confirm(value)
-        EventBus.Publish("SettingsChanged", {key: key, value: value})
+            Theme.Confirm(committedValue)
+        EventBus.Publish("SettingsChanged", {key: key, value: committedValue})
         return result
     }
 
-    ; 处理热键动作发布的单键设置变更请求
-    static _HandleSettingsValueChangeRequested(data) {
+    ; 处理热键动作发布的自动开局开关切换请求
+    static _HandleSettingsToggleRequested(data) {
         if (data.key != "AutoBeginPause" && data.key != "AutoBeginSpeed")
             return
         isSpeed := (data.key = "AutoBeginSpeed")
-        result := this.UpdatePersistedValue(data.key, data.value)
+        currentValue := this._Committed.GetImportant(data.key)
+        newValue := (currentValue = "1") ? "0" : "1"
+        result := this.UpdatePersistedValue(data.key, newValue)
         if (!result.success) {
             Logger.Warn("Settings", "单键设置写入失败：" result.message)
             return
         }
-        Logger.Info("Settings", (isSpeed ? "切换开局自动二倍速 → " : "切换开局自动暂停 → ") (data.value = "1" ? "开" : "关"))
-        if (data.value = "1") {
+        Logger.Info("Settings", (isSpeed ? "切换开局自动二倍速 → " : "切换开局自动暂停 → ") (newValue = "1" ? "开" : "关"))
+        if (newValue = "1") {
             HideTrayTip()
             SetTimer HideTrayTip, 0
             ShowTrayTip(I18n.T(isSpeed ? "已开启开局自动二倍速" : "已开启开局自动暂停"), "AFA", "Mute")
@@ -142,6 +164,7 @@ class SettingsService {
             MessageBox.Error(saveResult.message, I18n.T("设置保存失败"))
             return
         }
+        this._Committed := this._Committed.WithHotkeys(Config.AllHotkeys, Config.GetCustom("SwitchHotkey"))
         this._RefreshRuntime()
         EventBus.Publish("SettingsViewRefreshRequested")
         EventBus.Publish("SettingsReset")
@@ -185,7 +208,10 @@ class SettingsService {
         draft := this._ValidateDraft()
         if (!draft.success)
             return false
-        return this._PersistDraft(draft)
+        if (!this._PersistDraft(draft))
+            return false
+        this._Committed := this._CaptureCommitted()
+        return true
     }
 
     ; 内部：校验草稿；返回 {success, missingEntries, missingPaths}
