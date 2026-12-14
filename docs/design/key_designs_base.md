@@ -40,6 +40,8 @@
 
 `GetHotkey()`/`GetImportant()`/`GetCustom()` 返回内存工作副本（`_HotkeySettings`/`_ImportantSettings`/`_CustomSettings`），供 GUI 显示和冲突检测使用。`SetHotkey()`/`SetImportant()`/`SetCustom()` 仅写内存。
 
+**已提交配置**由 `SettingsService` 持有的 `CommittedSettings` 只读快照承载，包含热键、重要设置、自定义设置和自定义按键的深拷贝。`Initialize()` 在加载与迁移完成后建立初始快照；保存/应用成功后再按规范化后的值整体重建，校验或持久化失败不改动。单键写入只用 `WithValue()` 替换本次实际写入的键（`Frame`/`Frame155` 成对同步），按键重置成功后只用 `WithHotkeys()` 替换热键与切换键，未提交的窗口草稿不会进入快照。自动暂停与自动二倍速切换由 `SettingsService` 按快照当前值取反并持久化，不读取工作副本。快照只提供查询，更新方法返回新实例；当前其余运行域仍按既有入口读取。
+
 `LoadFromIni()` 一次性从 INI 重载全部三组设置，用于显式丢弃内存中的未保存修改（取消设置时）。
 
 热键注册和运行时逻辑不应触碰工作副本，应使用 `ReadHotkeyFromIni()`/`ReadImportantFromIni()`/`ReadCustomFromIni()` 直接从 INI 读取——这三个方法不会修改内存 Map。

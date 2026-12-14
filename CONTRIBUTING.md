@@ -133,6 +133,7 @@ PR表现为：
 │   │   │   │   ├── hook_monitor.ahk # 键盘钩子存活检测
 │   │   │   │   └── level_detector.ahk # 关卡检测状态机
 │   │   │   ├── settings/         # 设置域
+│   │   │   │   ├── committed_settings.ahk # 已提交配置只读快照
 │   │   │   │   ├── hotkey_conflict_validator.ahk # 热键冲突校验
 │   │   │   │   └── settings_service.ahk # 唯一配置写口
 │   │   │   └── updater/          # 自动更新模块

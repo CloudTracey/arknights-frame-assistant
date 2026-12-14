@@ -46,7 +46,7 @@
 | `SettingsSaved` / `SettingsApplied` / `SettingsCancelled` / `SettingsReset` | 设置事实 |
 | `SettingsChanged` | 单键设置变更 |
 | `SettingsSaveStarting` | 保存前通知 |
-| `SettingsValueChangeRequested` | 请求修改单个设置值 |
+| `SettingsToggleRequested` | 按已提交配置切换自动暂停或自动二倍速开关 |
 | `SettingsViewRefreshRequested` | 请求刷新设置视图 |
 
 ### 更新
