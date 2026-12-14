@@ -103,3 +103,17 @@ This file provides guidance to AI coding agents (DeepSeek Harness / dsh, etc.) w
 - **AFA**：在 `src/lib/base/version.ahk` 的 `Version.Number` 中定义，版本检查器通过 GitHub API 或国内源 CDN 对比此值与远程 release tag/version.json
 - **AHK**：版本以 [CONTRIBUTING.md](CONTRIBUTING.md)「开发环境」为准（不复述数字，避免升级时两处不同步），无需向用户确认
 - **Windows**：跟随测试环境，自行获取，无需向用户确认
+
+## Agent skills
+
+### Issue tracker
+
+规格与工单只保存在被 `.gitignore` 忽略的 `.scratch/` 本地 Markdown 中；不创建 issue，不提交或推送。见 `docs/agents/issue-tracker.md`。
+
+### Triage labels
+
+本地工单的 `Status:` 使用中文状态词。见 `docs/agents/triage-labels.md`。
+
+### Domain docs
+
+单上下文；工程依据以 `AGENTS.md` 与 `docs/design/` 为准，本地术语表与 ADR 需核对后使用。见 `docs/agents/domain.md`。
