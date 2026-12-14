@@ -40,11 +40,13 @@
 
 `GetHotkey()`/`GetImportant()`/`GetCustom()` 返回内存工作副本（`_HotkeySettings`/`_ImportantSettings`/`_CustomSettings`），供 GUI 显示和冲突检测使用。`SetHotkey()`/`SetImportant()`/`SetCustom()` 仅写内存。
 
-**已提交配置**由 `SettingsService` 持有的 `CommittedSettings` 只读快照承载，包含热键、重要设置、自定义设置和自定义按键的深拷贝。`Initialize()` 在加载与迁移完成后建立初始快照；保存/应用成功后再按规范化后的值整体重建，校验或持久化失败不改动。单键写入只用 `WithValue()` 替换本次实际写入的键（`Frame`/`Frame155` 成对同步），按键重置成功后只用 `WithHotkeys()` 替换热键与切换键，未提交的窗口草稿不会进入快照。自动暂停与自动二倍速切换由 `SettingsService` 按快照当前值取反并持久化，不读取工作副本。快照只提供查询，更新方法返回新实例；当前其余运行域仍按既有入口读取。
+**已提交配置**由 `SettingsService` 持有的 `CommittedSettings` 只读快照承载，包含热键、重要设置、自定义设置和自定义按键的深拷贝。`Initialize()` 在加载与迁移完成后建立初始快照；保存/应用成功后再按规范化后的值整体重建，校验或持久化失败不改动。单键写入只用 `WithValue()` 替换本次实际写入的键（`Frame`/`Frame155` 成对同步），按键重置成功后只用 `WithHotkeys()` 替换热键与切换键，未提交的窗口草稿不会进入快照。自动暂停与自动二倍速切换由 `SettingsService` 按快照当前值取反并持久化，不读取工作副本。快照只提供查询，更新方法返回新实例。热键与时序域已只读快照：热键注册、切换键、失焦悬停、自定义按键编译执行、帧率与点击/过帧延迟以及 `BackCeaseOperations`；草稿写入不改变这些缓存，成功提交后才刷新。其余运行域仍待各自工单迁移。
 
 `LoadFromIni()` 一次性从 INI 重载全部三组设置，用于显式丢弃内存中的未保存修改（取消设置时）。
 
-热键注册和运行时逻辑不应触碰工作副本，应使用 `ReadHotkeyFromIni()`/`ReadImportantFromIni()`/`ReadCustomFromIni()` 直接从 INI 读取——这三个方法不会修改内存 Map。
+已迁移运行域不得读取 `Config` 工作副本或直接读 INI，只能查询 `SettingsService.GetCommitted()` 返回的已提交快照；热键注册、切换键、失焦悬停、自定义按键编译执行及帧率/点击/过帧延迟均已按此读取。`Read*FromIni()` 仅保留为配置存储及尚未迁移的读取入口；`LoadFromIni()` 仍用于取消时丢弃工作副本草稿，不改变已提交快照。
+
+`Config.NormalizeCustomHotkeys(entries)` 是自定义按键类型/功能宽容校验与 `Index` 生成的唯一内存入口；`ReadCustomHotkeys()` 与建立已提交快照共用它，快照保存的是已校验拷贝，运行时不再重读 `CustomHotkeys.json`。
 
 `AllHotkeys`/`AllImportant`/`AllCustom` 三个属性直接返回内存 Map 的引用，供遍历使用——注意 `AllHotkeys` 的值是"真实键值"（`RealNewkeyFormat`），而 GUI 显示的是 `VirtualNewkeyFormat` 后的可读值。
 
@@ -106,7 +108,7 @@
 
 `GameFrameRate` 是「游戏内帧率」的唯一来源：启动时识别一次，之后由 `ForegroundClientChanged`/`GameClientsChanged` 事件与 10 秒轮询（与 GameKeys 一致）触发重算，结果变化才发布 `GameFrameRateChanged`。
 
-- **启用条件**：`Frame`/`Frame155` 为 `auto`（GUI「自动适配」）时，`TimingService` 才使用本模块的识别结果；手动档位时 `TimingService` 按所选档位用 `Constants.DelayForFrameText()` 换算，本模块仍会照常识别与记录日志（不改变手动延迟）。
+- **启用条件**：`TimingService.Refresh()` 从 `SettingsService.GetCommitted().GetImportant("Frame")` 判断，`auto`（GUI「自动适配」）时才使用本模块的识别结果；手动档位时按所选档位用 `Constants.DelayForFrameText()` 换算，本模块仍会照常识别与记录日志（不改变手动延迟）。点击延迟同样从已提交配置的 `ClickDelay` 刷新；草稿中的帧率或延迟修改不触发 `Refresh()`。
 - **数据来源**：游戏 Unity PlayerPrefs 的 `common_setting_*`（REG_BINARY，hex→UTF-8 JSON）中的 `fpsStrategy`（0/1/2 → 30/60/120fps）与 `enableVSync`（1 开启）。已知全名 `common_setting_h2012961537` 优先，其后按前缀枚举其余候选并逐个校验字段（值名后缀可能随游戏版本变化）；只比较这两个字段（值里还有音量等无关字段，不能比较原始 hex）。
 - **垂直同步开启**（`enableVSync=1`）时忽略 `fpsStrategy`，按游戏窗口所在显示器的当前刷新率取实际帧率：`DisplayInfo.GetRefreshRate(hwnd)` 走 `MonitorFromWindow` → `GetMonitorInfo` → `EnumDisplaySettings`（`dmDisplayFrequency`），失败回退主屏 `GetDeviceCaps(VREFRESH)`；多显示器/虚拟显示器环境必须按窗口取，不能取主屏或 WMI。
 - **区服**：跟随当前客户端——前台客户端 → 运行中客户端（优先上次区服）→ `PreferredServer`/`LastActiveServer` → 已安装区服（按 `ServerProfile.Order` 找存在注册表根者）→ CN；切换客户端后重算。

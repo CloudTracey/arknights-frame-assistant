@@ -35,15 +35,15 @@
 用 `HotIf(HotkeyContext)` 回调（`core/hotkey/hotkey_service.ahk` 顶部）限制热键作用域：
 
 - 鼠标键/滚轮（LButton/RButton/MButton/XButton1/2/Wheel*）返回 `IsMouseInClient()`（悬停在游戏窗口上才触发，修复窗口外任务栏/桌面点击被吞）。
-- 键盘键返回 `WinActive("ahk_exe Arknights.exe")` **或** `IsMouseInClient()`（#213：游戏失焦时鼠标悬停游戏窗口也能操作，动作层负责激活游戏；该失焦悬停路径受「自定义」页开关 `HotkeyService.GetHoverOperate()` 门控，保存/应用后生效，关闭后键盘键仅活动窗口触发，鼠标键/滚轮不受影响）。启动时 `Config.MigrateHoverOperate()` 执行一次性重置：旧版默认开启用户的 `[Custom] HoverOperate` 写回 0，并在 `[OneShot]` 写 `HoverOperateReset=1`；标记存在后不再重置，用户可在「自定义」页重新勾选，勾选时先弹一次风险确认（每次运行仅一次）。
+- 键盘键返回 `WinActive("ahk_exe Arknights.exe")` **或** `IsMouseInClient()`（#213：游戏失焦时鼠标悬停游戏窗口也能操作，动作层负责激活游戏；该失焦悬停路径受「自定义」页开关 `HotkeyService.GetHoverOperate()` 门控，保存/应用后生效，关闭后键盘键仅活动窗口触发，鼠标键/滚轮不受影响）。`_HoverOperate` 缓存只由已提交快照在启动、保存、应用或重置后写入，设置窗口草稿中的勾选不改变它。启动时 `Config.MigrateHoverOperate()` 执行一次性重置：旧版默认开启用户的 `[Custom] HoverOperate` 写回 0，并在 `[OneShot]` 写 `HoverOperateReset=1`；标记存在后不再重置，用户可在「自定义」页重新勾选，勾选时先弹一次风险确认（每次运行仅一次）。
 
 **动作包装**（#213，`_WrapAction` 于 `_RegisterOne` 注册时套用）：主热键与 OnUp 型动作执行前 `WinActivate` 游戏 + `WinWaitActive`（超时 `HotkeyService.ActivateTimeoutMs`=200ms 则跳过动作，避免按键发往非游戏窗口），激活后不恢复原窗口（焦点留在游戏）。`noActivate=true` 的动作**只执行、不切换焦点**（全局组的开局开关/按住开局暂停/方案切换/游戏音量在失焦悬停时也会触发，但它们不需要游戏前台，抢焦点反而打断用户当前操作）；守卫补发 Up 变体（`ActionUpForward`）与 SwitchKey 切换键**不包装**。
 
 拦截正则通过 `GameKeys.GetInterceptPattern()` 动态生成——从注册表读取所有游戏按键 + `Escape|RButton|MButton`。AFA 热键绑定的按键若匹配拦截正则，不加 `~` 前缀（阻止原键传递到游戏），否则加 `~` 前缀（透传）。**down 与 Up 两个变体的 `~` 必须一致**（非拦截键注册 `~X Up`）：不带 `~` 的 Up 变体是「吞键型」，会让 AHK 把该键的 down 也一并吞掉（详见下节）；拦截键两侧都不带 `~`，由透传层补发。用户自定义游戏按键后，轮询检测到注册表变更自动重建热键，拦截列表随之更新。
 
-**热键分组**：四组热键：CombatHotkeys（常规作战）、QuickHotkeys（快捷操作）、StrongHoldHotkeys（卫戍协议）、GlobalHotkeys（全局）。按标签页启用对应组（常规/快捷页启用 Global+Combat+Quick，卫戍协议页启用 Global+StrongHold）；GlobalHotkeys 是**跨功能页组**——`EnableByTab` 无条件 `EnableGroup(Constants.GlobalHotkeys)`，因此三个功能页下全局热键都生效。全局组当前含三个开局相关热键（`AutoBeginPauseSwitch`/`AutoBeginSpeedSwitch`/`AutoBeginPauseHold`，展示在「特殊操作」页）、方案切换热键（`TogglePlan`）与三个游戏音量热键（`VolumeUp`/`VolumeDown`/`VolumeMute`），全部 `noActivate=true`；方案切换键通过 `PlanToggleRequested` 请求 `HotkeyService` 重建热键组，服务发布带 `source: "hotkey"` 的 `HotkeyGroupChanged` 由 GUI 同步当前页和模式提示，分组重建会清空 `HoldGuard`，方案切换键另以物理松开闩锁防止按住时自动重复切回；「启用/禁用热键」快捷键（SwitchHotkey）同属全局生效，但它存于 `[Custom]` 配置、由 `SetSwitchKey()` 单独注册且不进 `ActiveHotkeys`（热键关闭后仍须可用），因此不放进 Schema。专项说明见[游戏音量热键](#游戏音量热键)。自定义按键按「按键类型」并入既有组（global 类型在任一标签下都由 `_EnableCustomGroup("global")` 注册、combat/quick 并入常规组、strongHold 并入卫戍组）；「自定义按键」与「特殊操作」标签页为管理型（切到这两页不切换热键组，`HotkeyService._HandleActiveTabChangeRequested` 对 `other`/`customKeys`/`specialOps` 直接返回，`GuiManager.LastActiveTab` 也不记录它们），因此切到管理页时全局热键保持上一功能页的启用状态。自定义按键**不进** `HotkeySchema.Items`（条数运行时可变），其类型 → 生效组 / 是否受守卫的映射只在 `HotkeySchema.CustomTypeProfiles` 定义。`ActionCallbacks` 数据化（`{Fn, Guarded}`）声明守卫标志，为守卫拦截键注册 Up 变体补发透传。
+**热键分组**：四组热键：CombatHotkeys（常规作战）、QuickHotkeys（快捷操作）、StrongHoldHotkeys（卫戍协议）、GlobalHotkeys（全局）。按标签页启用对应组（常规/快捷页启用 Global+Combat+Quick，卫戍协议页启用 Global+StrongHold）；GlobalHotkeys 是**跨功能页组**——`EnableByTab` 无条件 `EnableGroup(Constants.GlobalHotkeys)`，因此三个功能页下全局热键都生效。全局组当前含三个开局相关热键（`AutoBeginPauseSwitch`/`AutoBeginSpeedSwitch`/`AutoBeginPauseHold`，展示在「特殊操作」页）、方案切换热键（`TogglePlan`）与三个游戏音量热键（`VolumeUp`/`VolumeDown`/`VolumeMute`），全部 `noActivate=true`；方案切换键通过 `PlanToggleRequested` 请求 `HotkeyService` 重建热键组，服务发布带 `source: "hotkey"` 的 `HotkeyGroupChanged` 由 GUI 同步当前页和模式提示，分组重建会清空 `HoldGuard`，方案切换键另以物理松开闩锁防止按住时自动重复切回；「启用/禁用热键」快捷键（SwitchHotkey）同属全局生效，但它存于 `[Custom]` 配置、由 `SetSwitchKey()` 单独注册且不进 `ActiveHotkeys`（热键关闭后仍须可用），因此不放进 Schema。热键、切换键与自定义按键注册只遍历已提交快照；草稿中新增、改绑、删除或切换类型/功能不会触发重新编译或注册，保存/应用成功后才重新注册。专项说明见[游戏音量热键](#游戏音量热键)。自定义按键按「按键类型」并入既有组（global 类型在任一标签下都由 `_EnableCustomGroup("global")` 注册、combat/quick 并入常规组、strongHold 并入卫戍组）；「自定义按键」与「特殊操作」标签页为管理型（切到这两页不切换热键组，`HotkeyService._HandleActiveTabChangeRequested` 对 `other`/`customKeys`/`specialOps` 直接返回，`GuiManager.LastActiveTab` 也不记录它们），因此切到管理页时全局热键保持上一功能页的启用状态。自定义按键**不进** `HotkeySchema.Items`（条数运行时可变），其类型 → 生效组 / 是否受守卫的映射只在 `HotkeySchema.CustomTypeProfiles` 定义。`ActionCallbacks` 数据化（`{Fn, Guarded}`）声明守卫标志，为守卫拦截键注册 Up 变体补发透传。
 
-**保存生命周期**：`SettingsService` 保存/应用/重置前发布 `HotkeyOff`/`UnsetSwitchKey`（Legacy）；成功经 `SettingsSaved/Applied/Reset` 触发 `_HandleSettingsSavedOrApplied()`（`EnableByTab` + `SetSwitchKey`），失败则由 `_SaveOrApply`/`Reset()` 调 `HotkeyService.RestoreAfterSaveFailure()`，按 INI/JSON 的持久化值重建热键，避免保存失败后热键一直关闭。`HotkeyState` 为否（用户主动禁用）时只恢复 SwitchHotkey。
+**保存生命周期**：`SettingsService` 保存/应用/重置前发布 `HotkeyOff`/`UnsetSwitchKey`（Legacy）；成功经 `SettingsSaved/Applied/Reset` 触发 `_HandleSettingsSavedOrApplied()`（`EnableByTab` + `SetSwitchKey`），失败则由 `_SaveOrApply`/`Reset()` 调 `HotkeyService.RestoreAfterSaveFailure()`，按当前已提交配置重建热键，避免保存失败后热键一直关闭。成功提交时 `SettingsService` 先替换已提交快照再发布事件，因此处理器读到新值；失败时快照未变，恢复的仍是旧热键与旧切换键。`HotkeyState` 为否（用户主动禁用）时只恢复 SwitchHotkey。
 
 ## 游戏内嵌网页窗口（附加窗口）
 
@@ -129,7 +129,7 @@
 
 **投票而非单点判定是刻意的**：v1.7.2 起默认容差由 3 提到 5/10、关卡内文本识别线加宽，是以误识别率为代价适应更多窗口/屏幕配置——"至少 2 个对象命中"正是挡住单点误识别的那道闸。检测前临时 `SetThreadDpiAwarenessContext(-3)`（`finally` 还原），单拍对每个对象按其区域调用 `SafePixelSearch`（多色 OR 即多次调用，最多 16 次），**不自建抓屏、不做内存扫描**：抓屏内存由 AHK 内部管理，GDI 失败由 `SafePixelSearch` 兜成"未命中"。窗口不存在→复位为不在关卡；窗口未激活→跳过（保持现有状态，回前台自愈）；搜索失败→按未命中处理。
 
-`GuardInLevel` 读 `LevelDetector.IsInLevel()` 判定（无瞬时像素检测）。`ActionCeaseOperations`（放弃行动）只发 `battleLeftPopup`、`ActionBack`（返回上级菜单）只发 ESC——两者功能分离于 v1.6.1；`BackCeaseOperations`（Important 配置项，默认关闭）开启后 `ActionBack` 在 ESC 后补发 `battleLeftPopup`，还原旧版"放弃行动"行为。
+`GuardInLevel` 读 `LevelDetector.IsInLevel()` 判定（无瞬时像素检测）。`ActionCeaseOperations`（放弃行动）只发 `battleLeftPopup`、`ActionBack`（返回上级菜单）只发 ESC——两者功能分离于 v1.6.1；`BackCeaseOperations`（Important 配置项，默认关闭）开启后 `ActionBack` 在 ESC 后补发 `battleLeftPopup`，还原旧版"放弃行动"行为；该开关从已提交配置读取，草稿勾选不改变动作。
 
 `InLevelGuard`（Important 配置项，默认开启）控制 `GuardInLevel` 守卫开关——关闭（`InLevelGuard=0`）后 `LevelDetector` 停止轮询并强制 `InLevel=true`，守卫直接放行（零 I/O）；开启后恢复 333ms 轮询。
 
@@ -189,7 +189,7 @@ AHK v2 用内置变量 `A_MaxHotkeysPerInterval`（默认 66 热键/2000ms）而
 
 ## FrameSkip 自定义延迟
 
-三档过帧延迟（16ms/33ms/166ms）可通过"自定义"分类中的"过帧档位1/2/3" Edit 控件自定义。延迟值存为 `FrameSkip*Delay` 自定义配置项，Action 函数通过 `Config.GetCustom()` 读取。`GuiManager` 维护 `FrameSkipDelayKeys` 列表和 `FrameSkipLabels` Map，`_UpdateFrameSkipLabels()` 在保存/应用后动态更新"常规作战"标签页的过帧行文本。
+三档过帧延迟（16ms/33ms/166ms）可通过"自定义"分类中的"过帧档位1/2/3" Edit 控件自定义。延迟值存为 `FrameSkip*Delay` 自定义配置项，Action 函数每次从 `SettingsService.GetCommitted().GetCustom()` 读取（O(1) 内存查询，无文件读取）；设置窗口里未保存的延迟不生效，保存/应用后使用新提交值，取消保持原值。`GuiManager` 维护 `FrameSkipDelayKeys` 列表和 `FrameSkipLabels` Map，`_UpdateFrameSkipLabels()` 在保存/应用后动态更新"常规作战"标签页的过帧行文本。
 
 ## FileInstall 嵌入资源
 
