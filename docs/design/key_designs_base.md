@@ -40,11 +40,11 @@
 
 `GetHotkey()`/`GetImportant()`/`GetCustom()` 返回内存工作副本（`_HotkeySettings`/`_ImportantSettings`/`_CustomSettings`），供 GUI 显示和冲突检测使用。`SetHotkey()`/`SetImportant()`/`SetCustom()` 仅写内存。
 
-**已提交配置**由 `SettingsService` 持有的 `CommittedSettings` 只读快照承载，包含热键、重要设置、自定义设置和自定义按键的深拷贝。`Initialize()` 在加载与迁移完成后建立初始快照；保存/应用成功后再按规范化后的值整体重建，校验或持久化失败不改动。单键写入只用 `WithValue()` 替换本次实际写入的键（`Frame`/`Frame155` 成对同步），按键重置成功后只用 `WithHotkeys()` 替换热键与切换键，未提交的窗口草稿不会进入快照。自动暂停与自动二倍速切换由 `SettingsService` 按快照当前值取反并持久化，不读取工作副本。快照只提供查询，更新方法返回新实例。热键与时序域已只读快照：热键注册、切换键、失焦悬停、自定义按键编译执行、帧率与点击/过帧延迟以及 `BackCeaseOperations`；草稿写入不改变这些缓存，成功提交后才刷新。其余运行域仍待各自工单迁移。
+**已提交配置**由 `SettingsService` 持有的 `CommittedSettings` 只读快照承载，包含热键、重要设置、自定义设置和自定义按键的深拷贝。`Initialize()` 在加载与迁移完成后建立初始快照；保存/应用成功后再按规范化后的值整体重建，校验或持久化失败不改动。单键写入只用 `WithValue()` 替换本次实际写入的键（`Frame`/`Frame155` 成对同步），按键重置成功后只用 `WithHotkeys()` 替换热键与切换键，未提交的窗口草稿不会进入快照。自动暂停与自动二倍速切换由 `SettingsService` 按快照当前值取反并持久化，不读取工作副本。快照只提供查询，更新方法返回新实例。热键与时序设置以只读快照为唯一运行来源：热键注册、切换键、失焦悬停、自定义按键编译执行、帧率与点击/过帧延迟以及 `BackCeaseOperations`；草稿写入不改变这些运行缓存，成功提交后才刷新。
 
 `LoadFromIni()` 一次性从 INI 重载全部三组设置，用于显式丢弃内存中的未保存修改（取消设置时）。
 
-已迁移运行域不得读取 `Config` 工作副本或直接读 INI，只能查询 `SettingsService.GetCommitted()` 返回的已提交快照；热键注册、切换键、失焦悬停、自定义按键编译执行及帧率/点击/过帧延迟均已按此读取。`Read*FromIni()` 仅保留为配置存储及尚未迁移的读取入口；`LoadFromIni()` 仍用于取消时丢弃工作副本草稿，不改变已提交快照。
+热键与时序运行路径不得读取 `Config` 工作副本或直接读 INI，只能查询 `SettingsService.GetCommitted()` 返回的已提交快照；热键注册、切换键、失焦悬停、自定义按键编译执行及帧率/点击/过帧延迟均按此读取。`Read*FromIni()` 是配置存储的读取接口；`LoadFromIni()` 用于取消时丢弃工作副本草稿，不改变已提交快照。
 
 `Config.NormalizeCustomHotkeys(entries)` 是自定义按键类型/功能宽容校验与 `Index` 生成的唯一内存入口；`ReadCustomHotkeys()` 与建立已提交快照共用它，快照保存的是已校验拷贝，运行时不再重读 `CustomHotkeys.json`。
 
