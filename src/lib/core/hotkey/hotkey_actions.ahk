@@ -404,7 +404,7 @@ class HotkeyActions {
             return
         try oldCtx := DllCall("SetThreadDpiAwarenessContext", "ptr", -3, "ptr")
         Logger.Info("HotkeyActions", actionName " 执行，key=" KeyForward.PureKeyName(ThisHotkey))
-        delay := Integer(Config.ReadCustomFromIni(delayConfigKey))
+        delay := Integer(SettingsService.GetCommitted().GetCustom(delayConfigKey))
         Critical
         ; ESC 同帧竞态防护：ESC 也在拦截正则内（守卫热键绑定 ESC 时），物理松开的补发 up 与注入 down 同帧会丢失按下
         GameKeys.MarkInjectedPress("Escape")
@@ -763,7 +763,7 @@ class HotkeyActions {
         GameKeys.MarkInjectedPress("Escape")
         Send "{ESC Down}"
         ; 勾选"使用“返回上级菜单”放弃行动"时，ESC 后补发 battleLeftPopup（还原旧版放弃行动行为）
-        if (Config.ReadImportantFromIni("BackCeaseOperations") = "1") {
+        if (SettingsService.GetCommitted().GetImportant("BackCeaseOperations") = "1") {
             GameKeys.SendDown("battleLeftPopup")
             USleep(50)
             GameKeys.UnmarkInjectedPress("Escape")

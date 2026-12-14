@@ -199,18 +199,23 @@ class Config {
     ; 读取自定义按键（直接读存储文件）
     ; 返回 Array<{Index, Key, Name, Func, Arg, Type}>
     static ReadCustomHotkeys() {
-        entries := CustomHotkeyStore.Load()
+        return this.NormalizeCustomHotkeys(CustomHotkeyStore.Load())
+    }
+
+    ; 校验内存中的自定义按键并返回带 Index 的拷贝
+    static NormalizeCustomHotkeys(entries) {
         result := []
         for i, entry in entries {
-            if !HotkeySchema.CustomTypeProfiles.Has(entry.Type) {
-                Logger.Warn("Config", "自定义按键类型非法，回退 global：" entry.Type)
-                entry.Type := "global"
+            item := {Index: i, Key: entry.Key, Name: entry.Name, Func: entry.Func, Arg: entry.Arg, Type: entry.Type}
+            if !HotkeySchema.CustomTypeProfiles.Has(item.Type) {
+                Logger.Warn("Config", "自定义按键类型非法，回退 global：" item.Type)
+                item.Type := "global"
             }
-            if !this._IsValidFunc(entry.Func) {
-                Logger.Warn("Config", "自定义按键功能非法，回退 click：" entry.Func)
-                entry.Func := "click"
+            if !this._IsValidFunc(item.Func) {
+                Logger.Warn("Config", "自定义按键功能非法，回退 click：" item.Func)
+                item.Func := "click"
             }
-            result.Push({Index: i, Key: entry.Key, Name: entry.Name, Func: entry.Func, Arg: entry.Arg, Type: entry.Type})
+            result.Push(item)
         }
         return result
     }

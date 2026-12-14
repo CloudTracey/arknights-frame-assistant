@@ -46,14 +46,14 @@ class SettingsService {
             important[key] := Config.GetImportant(key)
         if important.Has("Frame155")
             important["Frame155"] := important["Frame"]
-        return CommittedSettings(Config.AllHotkeys, important, Config.AllCustom, Config.AllCustomHotkeys)
+        return CommittedSettings(Config.AllHotkeys, important, Config.AllCustom, Config.NormalizeCustomHotkeys(Config.AllCustomHotkeys))
     }
 
     ; 内部：刷新与配置相关的运行时缓存
     static _RefreshRuntime() {
         Logger.SetConsoleEnabled(Config.ReadImportantFromIni("DebugEnabled") == "1")
         TimingService.Refresh()
-        HotkeyService.SetHoverOperate(Config.ReadCustomFromIni("HoverOperate") == "1")
+        HotkeyService.SetHoverOperate(this._Committed.GetCustom("HoverOperate") == "1")
         lang := Config.ReadImportantFromIni("Language")
         if (lang = "auto")
             lang := I18n.DetectAutoLocale()

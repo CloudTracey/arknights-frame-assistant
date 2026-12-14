@@ -67,7 +67,7 @@ class CommittedSettings {
     static _CloneCustomHotkeys(entries) {
         result := []
         for entry in entries
-            result.Push({Key: entry.Key, Name: entry.Name, Func: entry.Func, Arg: entry.Arg, Type: entry.Type})
+            result.Push(entry.Clone())
         return result
     }
 }
