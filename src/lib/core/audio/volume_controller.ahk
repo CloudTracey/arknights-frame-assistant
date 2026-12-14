@@ -126,15 +126,17 @@ class VolumeController {
             }
 
             successCount := 0
-            known := Map()
+            known := scan.errors ? this._Known.Clone() : Map()
             for session in sessions {
                 readVolume := 0
                 readMuted := false
                 if (this._WriteSession(session.volumeObj, targetVolume, targetMuted, &readVolume, &readMuted)) {
                     successCount += 1
                     known[session.key] := {volume: readVolume, muted: readMuted}
-                }
+                } else if (known.Has(session.key))
+                    known.Delete(session.key)
             }
+            this._Known := known
 
             totalCount := sessions.Length
             if (successCount > 0) {
@@ -142,14 +144,11 @@ class VolumeController {
                 this._TargetVolume := targetVolume
                 this._TargetMuted := targetMuted
                 this._TargetPid := pid
-                this._Known := known
                 message := "目标音量=" targetVolume "% 静音=" (targetMuted ? "是" : "否")
                 message .= " 成功会话=" successCount "/" totalCount
                 if (scan.errors > 0)
                     message .= " 扫描错误=" scan.errors
                 this._StartSync(message)
-            } else {
-                this._Known := Map()
             }
 
             if (scan.errors > 0) {
@@ -311,7 +310,8 @@ class VolumeController {
 
             applied := 0
             for session in sessions {
-                if (this._Known.Has(session.key))
+                if (this._Known.Has(session.key)
+                    && !this._IsDeviated(session.volume, session.muted, this._TargetVolume, this._TargetMuted))
                     continue
                 readVolume := 0
                 readMuted := false
@@ -321,7 +321,7 @@ class VolumeController {
                 }
             }
             if (applied > 0)
-                Logger.Info("VolumeController", "新音频会话已同步，数量=" applied)
+                Logger.Info("VolumeController", "音频会话已补同步，数量=" applied)
         } catch Error as e {
             this._ThrottledWarn("poll", "轮询音频会话失败：" e.Message)
         } finally {
@@ -359,7 +359,8 @@ class VolumeController {
         for session in candidates {
             if (session.deviceId = defaultDeviceId)
                 defaultCandidates.Push(session)
-            if (this._IsDeviated(session.volume, session.muted, this._TargetVolume, this._TargetMuted))
+            known := this._Known[session.key]
+            if (this._IsDeviated(session.volume, session.muted, known.volume, known.muted))
                 deviatedCandidates.Push(session)
         }
         for session in deviatedCandidates {
@@ -463,24 +464,20 @@ class VolumeController {
                 return webSessions[id]
             }
         }
-        try name := ProcessGetName(sessionPid)
-        catch TargetError
-            return false
-        catch OSError as e {
-            if (!IsSet(key))
-                throw
-            this._ThrottledWarn("session_name", "无法识别音频会话进程 pid=" sessionPid "：" e.Message)
-            return false
-        }
-        owned := false
-        if (name = "QtWebEngineProcess.exe") {
-            try {
+        try {
+            owned := false
+            if (ProcessGetName(sessionPid) = "QtWebEngineProcess.exe") {
                 platformPid := ProcessGetParent(sessionPid)
                 owned := platformPid && ProcessGetParent(platformPid) = gamePid
                     && ProcessGetName(platformPid) = "PlatformProcess.exe"
-            } catch TargetError {
-                return false
             }
+        } catch TargetError {
+            return false
+        } catch OSError as e {
+            if (IsSet(key) && this._Known.Has(key))
+                throw
+            this._ThrottledWarn("session_owner", "无法确认音频会话归属 pid=" sessionPid "：" e.Message)
+            return false
         }
         if (IsSet(key))
             webSessions[id] := owned
