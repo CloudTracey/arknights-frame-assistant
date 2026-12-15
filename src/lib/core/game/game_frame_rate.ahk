@@ -7,7 +7,6 @@ class GameFrameRate {
     static _Initialized := false
     static _Refreshing := false
     static _LastSignature := ""
-    static _LastServerId := ""
     static _CommonValueName := "common_setting_h2012961537"  ; 值名后缀可能随游戏版本变化，仅作首选与兜底
     static _CommonValuePrefix := "common_setting_"
 
@@ -19,6 +18,8 @@ class GameFrameRate {
 
         EventBus.Subscribe("ForegroundClientChanged", (*) => this.Refresh())
         EventBus.Subscribe("GameClientsChanged", (*) => this.Refresh())
+        EventBus.Subscribe("SettingsSaved", (*) => this.Refresh())
+        EventBus.Subscribe("SettingsApplied", (*) => this.Refresh())
         this.Refresh()
         SetTimer ObjBindMethod(GameFrameRate, "_OnPoll"), 10000
     }
@@ -80,34 +81,30 @@ class GameFrameRate {
             refreshRate: 0, serverId: serverId, reason: ""}
     }
 
-    ; 当前应读取哪个区服：前台客户端 → 运行中的客户端 → 上次区服 → 首选/上次识别区服 → CN
+    ; 当前应读取哪个区服：前台客户端 → 运行中的客户端 → 首选区服 → 本次运行上次活动区服 → 已安装区服 → CN
     static _ResolveServerId() {
         serverId := GameClientRegistry.GetForegroundServerId()
-        if (serverId != "") {
-            this._LastServerId := serverId
+        if (serverId != "")
             return serverId
-        }
 
+        lastActive := GameClientRegistry.GetLastActiveServerId()
         clients := GameClientRegistry.GetClients()
         if (clients.Length > 0) {
-            for client in clients {
-                if (client.serverId = this._LastServerId)
-                    return this._LastServerId
+            if (lastActive != "") {
+                for client in clients {
+                    if (client.serverId = lastActive)
+                        return lastActive
+                }
             }
             for client in clients {
-                if (client.serverId != "" && client.serverId != "Unknown") {
-                    this._LastServerId := client.serverId
-                    return this._LastServerId
-                }
+                if (client.serverId != "" && client.serverId != "Unknown")
+                    return client.serverId
             }
         }
 
-        if (this._LastServerId != "")
-            return this._LastServerId
-
-        serverId := Config.GetImportant("PreferredServer")
+        serverId := SettingsService.GetCommitted().GetImportant("PreferredServer")
         if (serverId = "")
-            serverId := Config.GetImportant("LastActiveServer")
+            serverId := lastActive
         if (serverId = "") {
             for id in ServerProfile.Ids() {
                 if (ServerProfile.RegistryRootExists(id)) {
@@ -118,7 +115,6 @@ class GameFrameRate {
         }
         if (serverId = "")
             serverId := "CN"
-        this._LastServerId := serverId
         return serverId
     }
 

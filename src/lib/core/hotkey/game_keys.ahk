@@ -193,15 +193,15 @@ class GameKeys {
 
     ; ── 区服解析 ──
 
-    ; 解析当前应使用的区服（前台客户端 → PreferredServer → LastActiveServer → CN）
+    ; 解析当前应使用的区服（前台客户端 → 首选区服 → 本次运行上次活动区服 → CN）
     static _ResolveServerId() {
         serverId := GameClientRegistry.GetForegroundServerId()
         if (serverId != "" && this._ServerBindings.Has(serverId))
             return serverId
 
-        preferred := Config.GetImportant("PreferredServer")
+        preferred := SettingsService.GetCommitted().GetImportant("PreferredServer")
         if (preferred = "") {
-            last := Config.GetImportant("LastActiveServer")
+            last := GameClientRegistry.GetLastActiveServerId()
             if (last != "" && this._ServerBindings.Has(last))
                 preferred := last
         }
@@ -225,12 +225,10 @@ class GameKeys {
         this._ServerDefaulted[serverId] := merged.defaulted
     }
 
-    ; 前台客户端变化时更新 LastActiveServer（仅内存）
+    ; 前台客户端变化时切换取用的按键映射
     static _HandleForegroundClientChanged(data) {
         if (data.serverId != "" && this._ServerBindings.Has(data.serverId)) {
             this._Bindings := this._GetBindingsForServer(data.serverId)
-            if (Config.AllImportant.Has("LastActiveServer"))
-                Config.SetImportant("LastActiveServer", data.serverId)
             Logger.Info("GameKeys", "前台区服切换：" data.serverId)
         }
     }
