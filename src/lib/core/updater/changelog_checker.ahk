@@ -13,7 +13,7 @@ class ChangelogChecker {
         this.ChangelogFile := configDir "\changelog.json"
 
         currentVersion := Version.Get()
-        dismissedVersion := Config.GetImportant("DismissedChangelogVersion")
+        dismissedVersion := SettingsService.GetCommitted().GetImportant("DismissedChangelogVersion")
 
         if (dismissedVersion = currentVersion) {
             Logger.Info("Changelog", "已忽略当前版本 " currentVersion " 的公告，跳过")

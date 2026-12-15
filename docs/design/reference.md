@@ -44,7 +44,7 @@
 |------|------|
 | `SettingsSaveRequested` / `SettingsApplyRequested` / `SettingsCancelRequested` / `SettingsResetRequested` | 设置命令 |
 | `SettingsSaved` / `SettingsApplied` / `SettingsCancelled` / `SettingsReset` | 设置事实 |
-| `SettingsChanged` | 单键设置已持久化并替换进已提交配置；热键与时序缓存据此按快照刷新 |
+| `SettingsChanged` | 单键设置已持久化并替换进已提交配置；已迁移的运行缓存据此按快照刷新 |
 | `SettingsSaveStarting` | 保存前通知 |
 | `SettingsToggleRequested` | 按已提交配置切换自动暂停或自动二倍速开关 |
 | `SettingsViewRefreshRequested` | 请求刷新设置视图 |
@@ -55,7 +55,7 @@
 |------|------|
 | `UpdateCheckRequested` / `UpdateConfirmRequested` / `UpdateIgnoreRequested` / `UpdateManualDownloadRequested` / `UpdateDownloadCancelRequested` | 更新命令 |
 | `UpdateCheckStarted` / `UpdateCheckCompleted` | 检查阶段事实 |
-| `UpdateAvailable` | 发现新版本 |
+| `UpdateAvailable` | 发现新版本（携带实际检查来源与本次设置快照供下载降级复用） |
 | `UpdateDownloadStarted` / `UpdateDownloadProgress` / `UpdateDownloadRetryScheduled` / `UpdateFallbackNotice` / `UpdateDownloadCompleted` / `UpdateDownloadFailed` / `UpdateDownloadCancelled` | 下载阶段事实 |
 
 ### 更新公告
