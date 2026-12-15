@@ -44,7 +44,7 @@
 |------|------|
 | `SettingsSaveRequested` / `SettingsApplyRequested` / `SettingsCancelRequested` / `SettingsResetRequested` | 设置命令 |
 | `SettingsSaved` / `SettingsApplied` / `SettingsCancelled` / `SettingsReset` | 设置事实 |
-| `SettingsChanged` | 单键设置已持久化并替换进已提交配置；热键与时序缓存据此按快照刷新 |
+| `SettingsChanged` | 单键设置已持久化并替换进已提交配置；已迁移的运行缓存据此按快照刷新 |
 | `SettingsSaveStarting` | 保存前通知 |
 | `SettingsToggleRequested` | 按已提交配置切换自动暂停或自动二倍速开关 |
 | `SettingsViewRefreshRequested` | 请求刷新设置视图 |
