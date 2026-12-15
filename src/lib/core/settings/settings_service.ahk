@@ -228,7 +228,6 @@ class SettingsService {
                 if (result = "No")
                     return {success: false}
             } else {
-                GitHubTokenService.TokenValidated := true
                 Logger.Info("Settings", "GitHub Token 验证成功")
                 MessageBox.Info(I18n.T("GitHub Token验证成功！`n用户: {1}`nAPI配额: {2}", tokenResult.username, tokenResult.rateLimit), I18n.T("Token有效"))
             }

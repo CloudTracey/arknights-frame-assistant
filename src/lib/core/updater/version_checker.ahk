@@ -222,15 +222,16 @@ class VersionChecker {
     ; 返回: {status, localVersion, remoteVersion, downloadUrl, message}
     static Check() {
         localVersion := Version.Get()
+        committed := SettingsService.GetCommitted()
 
         ; Token 验证（仅 GitHub 源需要，国内源不依赖 Token）
-        updateSource := Config.GetImportant("UpdateSource")
+        updateSource := committed.GetImportant("UpdateSource")
         if (updateSource == "2") {
-            useGitHubToken := Config.GetImportant("UseGitHubToken")
+            useGitHubToken := committed.GetImportant("UseGitHubToken")
             if (useGitHubToken == 1) {
-                gitHubToken := Config.GetImportant("GitHubToken")
+                gitHubToken := committed.GetImportant("GitHubToken")
                 if (gitHubToken != "") {
-                    if (!GitHubTokenService.TokenValidated) {
+                    if (!GitHubTokenService.IsValidated(gitHubToken)) {
                         tokenResult := GitHubTokenService.Validate(gitHubToken)
                         if (!tokenResult.valid) {
                             this._Log("Token验证失败，阻止更新检查")
@@ -241,7 +242,7 @@ class VersionChecker {
             }
         }
 
-        return this._TryCheckWithFallback(localVersion)
+        return this._TryCheckWithFallback(localVersion, updateSource)
     }
 
     ; 内部：对单个源执行带重试的检查
@@ -268,8 +269,7 @@ class VersionChecker {
     }
 
     ; 内部：尝试用首选源检查更新，每源重试 3 次，均失败后降级到备选源
-    static _TryCheckWithFallback(localVersion) {
-        updateSource := Config.GetImportant("UpdateSource")
+    static _TryCheckWithFallback(localVersion, updateSource) {
         isGitHubPreferred := (updateSource == "2")
         preferredName := isGitHubPreferred ? "GitHub" : "国内源"
         fallbackName := isGitHubPreferred ? "国内源" : "GitHub"

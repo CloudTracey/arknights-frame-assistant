@@ -8,12 +8,16 @@ class GitHubTokenService {
     ; 超时设置（毫秒）
     static TimeoutMs := 5000
 
-    ; Token验证状态缓存
-    static TokenValidated := false
+    ; 本次运行中最近一次验证通过的 Token 值
+    static _ValidatedToken := ""
+
+    static IsValidated(token) {
+        return StrLen(token) > 0 && this._ValidatedToken == token
+    }
 
     static Validate(token := "") {
-        if (token = "")
-            token := Config.GetImportant("GitHubToken")
+        if (StrLen(token) = 0)
+            token := SettingsService.GetCommitted().GetImportant("GitHubToken")
 
         VersionChecker._Log("========== 验证Token ==========")
         VersionChecker._Log("Token长度: " StrLen(token))
@@ -55,27 +59,32 @@ class GitHubTokenService {
             ; 解析结果
             if (resp.statusCode = 200) {
                 username := VersionUtils.ExtractJsonValue(resp.body, "login")
-                this.TokenValidated := true
+                this._ValidatedToken := token
                 VersionChecker._Log("Token验证成功")
                 return {valid: true, message: I18n.T("Token有效"), username: username, rateLimit: rateInfo.remaining "/" rateInfo.limit}
             } else if (resp.statusCode = 401) {
-                this.TokenValidated := false
+                this._ClearValidation(token)
                 VersionChecker._Log("Token无效（401未授权）")
                 return {valid: false, message: I18n.T("Token无效，请检查是否正确"), username: "", rateLimit: ""}
             } else if (resp.statusCode = 403) {
-                this.TokenValidated := false
+                this._ClearValidation(token)
                 VersionChecker._Log("Token可能已超限（403禁止访问）")
                 return {valid: false, message: I18n.T("API请求频率已超限"), username: "", rateLimit: "0/" rateInfo.limit}
             } else {
-                this.TokenValidated := false
+                this._ClearValidation(token)
                 VersionChecker._Log("Token验证失败，状态码: " resp.statusCode)
                 return {valid: false, message: I18n.T("验证失败，HTTP {1}", resp.statusCode), username: "", rateLimit: ""}
             }
         } catch as err {
-            this.TokenValidated := false
+            this._ClearValidation(token)
             errorInfo := VersionChecker._ParseErrorInfo(err)
             VersionChecker._Log("Token验证异常: " errorInfo.desc)
             return {valid: false, message: I18n.T("网络错误: {1}", errorInfo.desc), username: "", rateLimit: ""}
         }
+    }
+
+    static _ClearValidation(token) {
+        if (this._ValidatedToken == token)
+            this._ValidatedToken := ""
     }
 }

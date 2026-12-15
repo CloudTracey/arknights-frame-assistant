@@ -41,7 +41,7 @@ class Updater {
     static _DoCheck(isManual) {
         Logger.Info("Updater", "开始检查更新 manual=" isManual)
         ; 自动检查时，检查是否开启了自动更新
-        if (!isManual && Config.GetImportant("AutoUpdate") != "1") {
+        if (!isManual && SettingsService.GetCommitted().GetImportant("AutoUpdate") != "1") {
             return
         }
 
@@ -54,12 +54,10 @@ class Updater {
         switch checkResult.status {
             case "up_to_date":
                 ; 清除已忽略版本记录（当前已是最新）
-                dismissedVersion := Config.GetImportant("LastDismissedVersion")
+                dismissedVersion := SettingsService.GetCommitted().GetImportant("LastDismissedVersion")
                 if (dismissedVersion != "") {
                     saveResult := SettingsService.UpdatePersistedValue("LastDismissedVersion", "")
                     if (!saveResult.success) {
-                        ; 保存失败时恢复内存值，避免配置文件与当前状态不一致。
-                        Config.SetImportant("LastDismissedVersion", dismissedVersion)
                         Logger.Warn("Updater", "清除已忽略版本记录失败：" saveResult.message)
                         MessageBox.Warning(I18n.T("当前版本已是最新，但忽略版本记录未能清除：`n{1}", saveResult.message), I18n.T("配置未保存"))
                     }
@@ -67,7 +65,7 @@ class Updater {
 
             case "update_available":
                 ; 检查是否是已忽略的版本
-                lastDismissed := Config.GetImportant("LastDismissedVersion")
+                lastDismissed := SettingsService.GetCommitted().GetImportant("LastDismissedVersion")
                 if (!isManual && lastDismissed == checkResult.remoteVersion) {
                     ; 自动检查时，如果该版本已被忽略，则跳过
                     EventBus.Publish("UpdateCheckCompleted", {isManual: isManual, status: "update_available", localVersion: checkResult.localVersion})
@@ -209,7 +207,7 @@ class Updater {
     ; 内部：获取备选源的下载信息（重新用备选源检查版本）
     ; 返回 {downloadUrl, expectedHash}：备选源下载地址 + 期望 SHA-256（为空时跳过校验）
     static _GetFallbackDownloadInfo(params) {
-        updateSource := Config.GetImportant("UpdateSource")
+        updateSource := SettingsService.GetCommitted().GetImportant("UpdateSource")
         isGitHubPreferred := (updateSource == "2")
 
         localVersion := params.localVersion
