@@ -293,7 +293,8 @@ class SettingsService {
         autoStartState := this._SnapshotAutoStartState()
         autoStartSnapshot := this._SnapshotPaths(draft.missingEntries)
         this._ClearConfirmedPaths(draft.missingEntries)
-        autoStartOk := this._ApplyGameAutoStart()
+        autoStartCandidate := this._BuildAutoStartCandidate()
+        autoStartOk := this._ApplyGameAutoStart(autoStartCandidate)
         this._RestorePaths(autoStartSnapshot)
         if (!autoStartOk) {
             Logger.Warn("Settings", "保存中止：随游戏自动启动设置应用失败")
@@ -346,23 +347,32 @@ class SettingsService {
         return {rolledBack: rolledBack, autoStartRestored: this._RestoreAutoStart(autoStartState)}
     }
 
-    ; 内部：读取已持久化的自启状态（保存失败时用于恢复任务）
+    ; 内部：捕获提交前的自启状态（保存失败时用于恢复任务）
     static _SnapshotAutoStartState() {
         if !Config.AllImportant.Has("AutoStartWithGame")
             return {supported: false, enabled: false, paths: []}
-        enabled := Config.ReadImportantFromIni("AutoStartWithGame") = "1"
+        enabled := this._Committed.GetImportant("AutoStartWithGame") = "1"
         if (!enabled)
             return {supported: true, enabled: false, paths: []}
-        return {supported: true, enabled: true, paths: GameAutoStartManager.GetConfiguredGamePathsFromIni()}
+        return {supported: true, enabled: true, paths: GameAutoStartManager.GetConfiguredGamePaths(this._Committed)}
+    }
+
+    ; 内部：读取本次提交的自启候选值
+    static _BuildAutoStartCandidate() {
+        enabled := (Config.GetImportant("AutoStartWithGame") = "1")
+        candidates := []
+        for entry in ServerProfile.AllGamePathEntries()
+            candidates.Push(Config.GetImportant(entry.key))
+        return {enabled: enabled, paths: GameAutoStartManager.NormalizeConfiguredGamePaths(candidates)}
     }
 
     ; 应用随游戏自动启动配置（外部任务成功后才保存开关）
-    static _ApplyGameAutoStart() {
+    static _ApplyGameAutoStart(candidate) {
         if !Config.AllImportant.Has("AutoStartWithGame")
             return true
 
-        enabled := (Config.GetImportant("AutoStartWithGame") = 1 || Config.GetImportant("AutoStartWithGame") = "1")
-        collect := this._CollectAutoStartPaths(enabled)
+        enabled := candidate.enabled
+        collect := this._CollectAutoStartPaths(enabled, candidate.paths)
         if (collect.invalidMessage != "") {
             MessageBox.Error(collect.invalidMessage, I18n.T("无法启用随游戏自动启动"))
             return false
@@ -420,15 +430,12 @@ class SettingsService {
     }
 
     ; 收集要写入自启任务的路径；返回 {paths, invalidMessage}
-    static _CollectAutoStartPaths(enabled) {
+    static _CollectAutoStartPaths(enabled, configuredPaths) {
         result := {paths: [], invalidMessage: ""}
         if (!enabled)
             return result
 
-        gamePaths := GameAutoStartManager.GetConfiguredGamePaths()
-        if (gamePaths.Length = 0)
-            gamePaths := [Config.GetImportant("GamePath")]
-        for gamePath in gamePaths {
+        for gamePath in configuredPaths {
             if (gamePath = "")
                 continue
             validation := GameAutoStartManager.ValidateGamePath(gamePath)

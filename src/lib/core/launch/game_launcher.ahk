@@ -9,7 +9,7 @@ class GameLauncher {
 
     ; 确认是否自动启动
     static OnAppStarted() {
-        if (Config.GetImportant("AutoRunGame") == "1") {
+        if (SettingsService.GetCommitted().GetImportant("AutoRunGame") == "1") {
             this.Launch()
         }
     }
@@ -22,7 +22,8 @@ class GameLauncher {
         clients := GameClientRegistry.GetClients()
         firstPath := ""
         detected := false
-        defaultGamePath := Config.GetImportant("GamePath")
+        committed := SettingsService.GetCommitted()
+        defaultGamePath := committed.GetImportant("GamePath")
         identified := Map()  ; 已由运行中客户端识别的区服
 
         for client in clients {
@@ -43,7 +44,7 @@ class GameLauncher {
         }
 
         ; 未运行的区服按目录特征扫描
-        installed := ServerProfile.FindInstalledPaths()
+        installed := ServerProfile.FindInstalledPaths(SettingsService.GetCommitted())
         for serverId, path in installed {
             detected := true
             if (firstPath = "" && defaultGamePath = "")
@@ -79,8 +80,9 @@ class GameLauncher {
     ; 判定须与 SettingsService 保存校验同源（FileExist + FromExePath）
     static _CleanUpGamePaths() {
         cleaned := []
+        committed := SettingsService.GetCommitted()
         for entry in ServerProfile.AllGamePathEntries() {
-            path := Config.GetImportant(entry.key)
+            path := committed.GetImportant(entry.key)
             if (path = "")
                 continue
             reason := ""
@@ -109,7 +111,7 @@ class GameLauncher {
 
     ; 启动游戏
     static Launch() {
-        gamePath := Config.GetImportant("GamePath")
+        gamePath := SettingsService.GetCommitted().GetImportant("GamePath")
 
         if GameClientRegistry.HasClients() || GameTarget.ProcessExists() {
             Logger.Info("GameLauncher", "游戏已在运行，跳过启动")
