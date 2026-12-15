@@ -499,7 +499,7 @@ class SettingsService {
 
     ; 重置游戏状态
     static _ResetGameStateIfNeeded() {
-        if (Config.GetImportant("AutoExit") == "1" && !GameTarget.Exists()) {
+        if (this._Committed.GetImportant("AutoExit") == "1" && !GameTarget.Exists()) {
             GameMonitor.ResetRunRecord()
         }
     }
