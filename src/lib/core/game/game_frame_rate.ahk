@@ -81,7 +81,7 @@ class GameFrameRate {
             refreshRate: 0, serverId: serverId, reason: ""}
     }
 
-    ; 当前应读取哪个区服：前台客户端 → 运行中的客户端 → 首选区服 → 本次运行上次活动区服 → 已安装区服 → CN
+    ; 当前应读取哪个区服：前台客户端 → 运行中的客户端 → 可用首选区服 → 可用上次活动区服 → 已安装区服 → CN
     static _ResolveServerId() {
         serverId := GameClientRegistry.GetForegroundServerId()
         if (serverId != "")
@@ -102,20 +102,16 @@ class GameFrameRate {
             }
         }
 
-        serverId := SettingsService.GetCommitted().GetImportant("PreferredServer")
-        if (serverId = "")
-            serverId := lastActive
-        if (serverId = "") {
-            for id in ServerProfile.Ids() {
-                if (ServerProfile.RegistryRootExists(id)) {
-                    serverId := id
-                    break
-                }
-            }
+        preferred := SettingsService.GetCommitted().GetImportant("PreferredServer")
+        if (preferred != "" && ServerProfile.RegistryRootExists(preferred))
+            return preferred
+        if (lastActive != "" && ServerProfile.RegistryRootExists(lastActive))
+            return lastActive
+        for id in ServerProfile.Ids() {
+            if (ServerProfile.RegistryRootExists(id))
+                return id
         }
-        if (serverId = "")
-            serverId := "CN"
-        return serverId
+        return "CN"
     }
 
     ; 取游戏窗口：优先前台客户端，否则任一运行中客户端；没有运行中的游戏时返回 0

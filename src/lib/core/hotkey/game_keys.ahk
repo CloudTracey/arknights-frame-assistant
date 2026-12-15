@@ -193,23 +193,24 @@ class GameKeys {
 
     ; ── 区服解析 ──
 
-    ; 解析当前应使用的区服（前台客户端 → 首选区服 → 本次运行上次活动区服 → CN）
+    ; 解析当前应使用的区服（前台客户端 → 可用首选区服 → 可用上次活动区服 → 已安装区服 → CN）
     static _ResolveServerId() {
         serverId := GameClientRegistry.GetForegroundServerId()
         if (serverId != "" && this._ServerBindings.Has(serverId))
             return serverId
 
         preferred := SettingsService.GetCommitted().GetImportant("PreferredServer")
-        if (preferred = "") {
-            last := GameClientRegistry.GetLastActiveServerId()
-            if (last != "" && this._ServerBindings.Has(last))
-                preferred := last
-        }
         if (preferred != "" && this._ServerBindings.Has(preferred))
             return preferred
 
-        if (this._ServerBindings.Has("CN"))
-            return "CN"
+        last := GameClientRegistry.GetLastActiveServerId()
+        if (last != "" && this._ServerBindings.Has(last))
+            return last
+
+        for id in ServerProfile.Ids() {
+            if (this._ServerBindings.Has(id))
+                return id
+        }
         return "CN"
     }
 

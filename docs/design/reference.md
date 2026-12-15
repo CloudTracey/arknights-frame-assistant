@@ -55,7 +55,7 @@
 |------|------|
 | `UpdateCheckRequested` / `UpdateConfirmRequested` / `UpdateIgnoreRequested` / `UpdateManualDownloadRequested` / `UpdateDownloadCancelRequested` | 更新命令 |
 | `UpdateCheckStarted` / `UpdateCheckCompleted` | 检查阶段事实 |
-| `UpdateAvailable` | 发现新版本 |
+| `UpdateAvailable` | 发现新版本（携带实际检查来源与本次设置快照供下载降级复用） |
 | `UpdateDownloadStarted` / `UpdateDownloadProgress` / `UpdateDownloadRetryScheduled` / `UpdateFallbackNotice` / `UpdateDownloadCompleted` / `UpdateDownloadFailed` / `UpdateDownloadCancelled` | 下载阶段事实 |
 
 ### 更新公告

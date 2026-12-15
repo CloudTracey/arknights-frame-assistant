@@ -112,7 +112,7 @@
 - **启用条件**：`TimingService.Refresh()` 从 `SettingsService.GetCommitted().GetImportant("Frame")` 判断，`auto`（GUI「自动适配」）时才使用本模块的识别结果；手动档位时按所选档位用 `Constants.DelayForFrameText()` 换算，本模块仍会照常识别与记录日志（不改变手动延迟）。点击延迟同样从已提交配置的 `ClickDelay` 刷新；草稿中的帧率或延迟修改不触发 `Refresh()`。
 - **数据来源**：游戏 Unity PlayerPrefs 的 `common_setting_*`（REG_BINARY，hex→UTF-8 JSON）中的 `fpsStrategy`（0/1/2 → 30/60/120fps）与 `enableVSync`（1 开启）。已知全名 `common_setting_h2012961537` 优先，其后按前缀枚举其余候选并逐个校验字段（值名后缀可能随游戏版本变化）；只比较这两个字段（值里还有音量等无关字段，不能比较原始 hex）。
 - **垂直同步开启**（`enableVSync=1`）时忽略 `fpsStrategy`，按游戏窗口所在显示器的当前刷新率取实际帧率：`DisplayInfo.GetRefreshRate(hwnd)` 走 `MonitorFromWindow` → `GetMonitorInfo` → `EnumDisplaySettings`（`dmDisplayFrequency`），失败回退主屏 `GetDeviceCaps(VREFRESH)`；多显示器/虚拟显示器环境必须按窗口取，不能取主屏或 WMI。
-- **区服**：跟随当前客户端——前台客户端 → 运行中客户端（优先本次运行上次活动区服）→ 已提交的 `PreferredServer` → 本次运行上次活动区服 → 已安装区服（按 `ServerProfile.Order` 找存在注册表根者）→ CN；切换客户端后重算，保存/应用后立即 `Refresh()`。上次活动区服由 `GameClientRegistry.LastActiveServerId` 在进程内记忆（`GetLastActiveServerId()` 读取），不写入设置草稿、已提交配置或磁盘；旧 `[Main] LastActiveServer` 键仅为配置兼容保留，运行时不再读写。`GameKeys` 的映射选择同样以前台客户端 → 已提交的 `PreferredServer` → 本次运行上次活动区服 → CN 解析。
+- **区服**：跟随当前客户端——前台客户端 → 运行中客户端（优先本次运行上次活动区服）→ 可用的已提交 `PreferredServer` → 可用的本次运行上次活动区服 → 已安装区服（按 `ServerProfile.Order` 找存在注册表根者）→ CN；首选/上次活动区服在注册表根不存在时不会截断后续回退；切换客户端后重算，保存/应用后立即 `Refresh()`。上次活动区服由 `GameClientRegistry.LastActiveServerId` 在进程内记忆（`GetLastActiveServerId()` 读取），不写入设置草稿、已提交配置或磁盘；旧 `[Main] LastActiveServer` 键仅为配置兼容保留，运行时不再读写。`GameKeys` 的映射选择同样以前台客户端 → 有对应按键映射的首选区服 → 有映射的上次活动区服 → 有映射的已安装区服（按 `ServerProfile.Order`）→ CN 解析，不因失效的首选区服直接退到 CN。
 - **失败回退**：任何一次识别失败都发布 `ok=false`；「自动适配」模式下 `TimingService` 立即回退 60fps（`Delay60`），成功后自动恢复。日志只在结果变化时记录一次；**游戏未运行/未安装（拿不到窗口或注册表根）属预期状态**，用 `Info` 记录（不写入 critical 日志），只有 `common_setting` 值缺失、字段非法、刷新率读取失败等异常才用 `Warn`。
 - **GUI**：常规作战/快捷操作/卫戍协议/自定义按键页显示「游戏内帧率」下拉框，首项为「自动适配」（默认）并带两条模式提示；识别结果除日志外不在界面展示。
 
@@ -121,6 +121,8 @@
 更新系统支持 GitHub API 和国内源（腾讯云 COS+CDN）两源，`UpdateSource` 选首选源，失败自动降级备选源（`token_invalid`/`rate_limited` 静默降级）。国内源用 CDN 静态 `version.json`（`version`/`downloadUrl`/`releases`），`releases` 格式与 GitHub API 一致，复用 changelog 缓存。发布时 Action（`.github/workflows/release-sync.yml`）自动同步 exe 和 version.json 到 COS。
 
 更新检查、更新源/渠道选择、自动检查开关、GitHub Token 使用与验证、忽略更新/公告版本均从 `SettingsService.GetCommitted()` 读取。`GitHubTokenService` 的验证缓存绑定实际验证通过的 Token 值（`IsValidated(token)`），草稿 Token 的验证结果不会被误用于旧 Token，网络请求只使用本次检查的已提交 Token 或设置保存时显式传入的待校验 Token。自动检查发现已是最新时清除忽略记录、用户忽略版本及关闭公告都经 `SettingsService.UpdatePersistedValue()` 单键写入；失败不改动已提交快照。保存/应用后，下一次检查或公告判断使用新的已提交值。
+
+单次更新检查固定使用 `Updater._DoCheck()` 开始时捕获的已提交快照：该快照贯穿 `VersionChecker.Check()`、Token 验证、每个源的重试、`rate_limited`/`token_invalid` 静默降级，传入 `ReleaseRepository.CheckGithub(localVersion, committed)` / `CheckDomestic(localVersion, committed)`，请求不再在重试间隔中混读新提交的渠道或 Token。检查结果带实际提供更新的 `source`（`github`/`domestic`），并随 `UpdateAvailable` 携带本次设置快照到下载流程；下载重试耗尽时 `_GetFallbackDownloadInfo()` 按**实际失败来源**选择另一源，并用同一快照执行备选源检查，所以首选源失败后由备选源提供的下载，若备选源也失败会真正回退回首选源。
 
 **v1.8.1+ 双源 SHA-256 下载校验**：`expectedHash` 从版本检查结果一路透传到 `downloader`，下载完成后用 `_GetFileSha256`（分块流式 `CryptHashData`）校验，不匹配则删除文件并弹窗中止（防篡改）。GitHub 源从 asset 的 `digest` 字段（`sha256:<hex>`，正则限定 `"name":"AFA.exe"` asset）提取；国内源从 `version.json` 的 `sha256` 字段提取。`version.json` 的 `sha256` 由发布 Action 计算写入。
 

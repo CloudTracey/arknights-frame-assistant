@@ -143,7 +143,7 @@
 
 负责游戏按键的动态识别。核心流程：`Init()` 首次读取注册表并启动 10s 定时器 → `_OnPoll()` 定时比对 hex，有变更则重新解析 JSON → 更新 `_Bindings` → 调用 `HotkeyService.EnableByTab()` 重建热键。每 10 秒轮询注册表检测变更，自动重建热键。
 
-映射选择使用的区服按「前台客户端 → 已提交 `PreferredServer` → 本次运行上次活动区服 → CN」解析；`PreferredServer` 查询 `SettingsService.GetCommitted()`，上次活动区服取 `GameClientRegistry.GetLastActiveServerId()`。前台切换只更新 `_Bindings` 与注册表的运行记忆，不再把 `LastActiveServer` 写回设置草稿、已提交配置或磁盘。
+映射选择使用的区服按「前台客户端 → 有对应按键映射的已提交 `PreferredServer` → 有映射的本次运行上次活动区服 → 有映射的已安装区服（按 `ServerProfile.Order`）→ CN」解析；`PreferredServer` 查询 `SettingsService.GetCommitted()`，上次活动区服取 `GameClientRegistry.GetLastActiveServerId()`，可用性均用内存中的 `_ServerBindings.Has()` 判断，失效候选不会截断后续回退。前台切换只更新 `_Bindings` 与注册表的运行记忆，不再把 `LastActiveServer` 写回设置草稿、已提交配置或磁盘。
 
 数据来源：从 `HKCU\Software\HyperGryph\Arknights` 读取 `KEYBOARD_SETTING_V2_h*`（REG_BINARY→hex→JSON），将 Unity KeyId 映射为 AHK 键名（区服差异见[多区服与热路径预算](#多区服与热路径预算)）。**六层 fallback 防御**（精确→小写→numX→alphaX→char*→单字符），读取失败回退默认值并弹警告。
 
