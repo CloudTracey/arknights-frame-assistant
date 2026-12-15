@@ -40,11 +40,11 @@
 
 `GetHotkey()`/`GetImportant()`/`GetCustom()` 返回内存工作副本（`_HotkeySettings`/`_ImportantSettings`/`_CustomSettings`），供 GUI 显示和冲突检测使用。`SetHotkey()`/`SetImportant()`/`SetCustom()` 仅写内存。
 
-**已提交配置**由 `SettingsService` 持有的 `CommittedSettings` 只读快照承载，包含热键、重要设置、自定义设置和自定义按键的深拷贝。`Initialize()` 在加载与迁移完成后建立初始快照；保存/应用成功后再按规范化后的值整体重建，校验或持久化失败不改动。单键写入只用 `WithValue()` 替换本次实际写入的键（`Frame`/`Frame155` 成对同步），按键重置成功后只用 `WithHotkeys()` 替换热键与切换键，未提交的窗口草稿不会进入快照。自动暂停与自动二倍速切换由 `SettingsService` 按快照当前值取反并持久化，不读取工作副本。快照只提供查询，更新方法返回新实例。热键与时序设置以只读快照为唯一运行来源：热键注册、切换键、失焦悬停、自定义按键编译执行、帧率与点击/过帧延迟以及 `BackCeaseOperations`；草稿写入不改变这些运行缓存，成功提交后才刷新。
+**已提交配置**由 `SettingsService` 持有的 `CommittedSettings` 只读快照承载，包含热键、重要设置、自定义设置和自定义按键的深拷贝。`Initialize()` 在加载与迁移完成后建立初始快照；保存/应用成功后再按规范化后的值整体重建，校验或持久化失败不改动。单键写入只用 `WithValue()` 替换本次实际写入的键（`Frame`/`Frame155` 成对同步），按键重置成功后只用 `WithHotkeys()` 替换热键与切换键，未提交的窗口草稿不会进入快照。自动暂停与自动二倍速切换由 `SettingsService` 按快照当前值取反并持久化，不读取工作副本。快照只提供查询，更新方法返回新实例。热键、时序、游戏监控与关卡守卫以只读快照为唯一运行来源：热键注册、切换键、失焦悬停、自定义按键编译执行、帧率与点击/过帧延迟、`BackCeaseOperations`、自动退出、自动开局暂停、自动开局二倍速与 `InLevelGuard`；草稿写入不改变这些运行行为，成功保存/应用或单键写入后才按新值生效。
 
 `LoadFromIni()` 一次性从 INI 重载全部三组设置，用于显式丢弃内存中的未保存修改（取消设置时）。
 
-热键与时序运行路径不得读取 `Config` 工作副本或直接读 INI，只能查询 `SettingsService.GetCommitted()` 返回的已提交快照；热键注册、切换键、失焦悬停、自定义按键编译执行及帧率/点击/过帧延迟均按此读取。`Read*FromIni()` 是配置存储的读取接口；`LoadFromIni()` 用于取消时丢弃工作副本草稿，不改变已提交快照。
+热键、时序、游戏监控与关卡守卫的运行路径不得读取 `Config` 工作副本或直接读 INI，只能查询 `SettingsService.GetCommitted()` 返回的已提交快照；热键注册、切换键、失焦悬停、自定义按键编译执行、帧率/点击/过帧延迟以及自动退出、自动开局暂停/二倍速与关卡守卫开关均按此读取。`Read*FromIni()` 是配置存储的读取接口；`LoadFromIni()` 用于取消时丢弃工作副本草稿，不改变已提交快照。
 
 `Config.NormalizeCustomHotkeys(entries)` 是自定义按键类型/功能宽容校验与 `Index` 生成的唯一内存入口；`ReadCustomHotkeys()` 与建立已提交快照共用它，快照保存的是已校验拷贝，运行时不再重读 `CustomHotkeys.json`。
 
@@ -93,10 +93,11 @@
 
 三合一监控，主轮询 `CheckGameStatus()` 每 400ms（进关检测期间 200ms）跑一次：
 
-**① 自动退出**：`AutoExit` 为 `1` 时，所有受管客户端都退出（`GameClientRegistry.HasClients()`；枚举失败再兜底 `GameTarget.ProcessExists()`，避免误退出）且 `_GameHasStarted` 为真才 `ExitApp`。`AutoExit` **运行时读 INI 实际保存值**而不是内存工作副本——GUI 里改了没应用不能影响它；且从关到开的那一刻要重置 `_GameHasStarted`，否则应用设置后会立刻因"游戏曾运行过"的历史记录触发自动退出。
+**① 自动退出**：`AutoExit` 为 `1` 时，所有受管客户端都退出（`GameClientRegistry.HasClients()`；枚举失败再兜底 `GameTarget.ProcessExists()`，避免误退出）且 `_GameHasStarted` 为真才 `ExitApp`。`AutoExit` 从 `SettingsService.GetCommitted()` 的已提交快照读取，不读 INI 也不读 GUI 工作副本——草稿里改了未保存/应用不影响它；且从关到开的那一刻要重置 `_GameHasStarted`，否则应用设置后会立刻因"游戏曾运行过"的历史记录触发自动退出。
 
 **② 自动开局暂停 / ③ 自动开局二倍速**：两者共用同一套进关检测状态机（黑屏 → Loading → 倍速按钮），任一开启即进入检测。**④ 按住开局暂停**（热键 `AutoBeginPauseHold`）复用同一套状态机的**后半段**：按下即直接进入「等待倍速按钮」（跳过黑屏/Loading），松手撤销。
 
+- **配置来源**：主轮询、`ActionBeginPause` 与命中倍速按钮后的处理都从 `SettingsService.GetCommitted()` 读取当前快照（主轮询一次取快照后在同一轮复用）；草稿不生效，自动暂停/自动二倍速切换热键的单键写入成功后，监控下一轮即按新的已提交值判断。
 - **黑屏**：17 点全屏采样（四角/四边/内部/中心各 5%、25%、50%、75%、95% 比例），纯黑 `0x000000` 容差 10，**允许 1 个点不命中**（游戏鼠标会遮住一个点），连续 4 个不命中即提前放弃。命中后挂一个 8 秒一次性超时（`_ScheduleTimeout(-8000)`）并把轮询压到 200ms。
 - **Loading**：三条水平扫描线（右下 Loading 文字 / 底部中央 / 屏幕居中）先排除红 `0xA60000`、蓝 `0x0070a3` 两种进关按钮（命中即放弃本次检测），再要求三线全白 `0xFFFFFF`（容差 0）→ 进入等待倍速按钮阶段，延迟 2 秒调度 `ActionBeginPause`。
 - **等待倍速按钮**：`ActionBeginPause` 起一个 `PauseWaitIntervalMs`(30ms) 的自排程定时器状态机，硬超时 `PauseWaitTimeoutMs`(8000ms)。**这里原本是 `while(true)` 忙等**（无 Sleep、无超时）：忙等期间主线程被占满、`HotIf` 求值全部排队，系统据此累计低级钩子超时并最终静默摘除键盘钩子（表现为所有热键失效）——改成"每拍只做一次小区域 `PixelSearch` 后立即返回"正是为了把主线程让出去。常规路径每拍遇到三种情况都会结束等待：游戏窗口消失、游戏已切出前台（与 `CheckGameStatus` 的前置条件一致，继续等等于对着遮挡窗口做像素判断，既可能凭空注入一次暂停也白占主线程）、超时。

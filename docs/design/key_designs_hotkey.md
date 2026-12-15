@@ -131,7 +131,7 @@
 
 `GuardInLevel` 读 `LevelDetector.IsInLevel()` 判定（无瞬时像素检测）。`ActionCeaseOperations`（放弃行动）只发 `battleLeftPopup`、`ActionBack`（返回上级菜单）只发 ESC——两者功能分离于 v1.6.1；`BackCeaseOperations`（Important 配置项，默认关闭）开启后 `ActionBack` 在 ESC 后补发 `battleLeftPopup`，还原旧版"放弃行动"行为；该开关从已提交配置读取，草稿勾选不改变动作。
 
-`InLevelGuard`（Important 配置项，默认开启）控制 `GuardInLevel` 守卫开关——关闭（`InLevelGuard=0`）后 `LevelDetector` 停止轮询并强制 `InLevel=true`，守卫直接放行（零 I/O）；开启后恢复 333ms 轮询。
+`InLevelGuard`（Important 配置项，默认关闭）控制 `GuardInLevel` 守卫开关——切换只按 `SettingsService.GetCommitted()` 的已提交值（保存/应用等运行时刷新时同步，草稿勾选不生效）；关闭（`InLevelGuard=0`）后 `LevelDetector` 停止轮询并强制 `InLevel=true`，守卫直接放行（零 I/O）；开启后恢复 333ms 轮询。
 
 ### 线程抢占风险（已修复）
 
