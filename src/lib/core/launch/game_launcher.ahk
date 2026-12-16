@@ -30,16 +30,20 @@ class GameLauncher {
             if (client.exePath = "")
                 continue
             detected := true
-            if (firstPath = "" && defaultGamePath = "")
-                firstPath := client.exePath
             if (client.serverId != "" && client.serverId != "Unknown") {
-                identified[client.serverId] := true
                 key := "GamePath" client.serverId
-                SettingsService.UpdatePersistedValue(key, client.exePath)
-                Logger.Info("GameLauncher", "识别到 " client.serverId " 游戏路径：" client.exePath)
+                savedPath := this._PersistDetectedGamePath(key, client.exePath, "识别到 " client.serverId " 游戏路径")
+                if (savedPath = "")
+                    continue
+                identified[client.serverId] := true
+                if (firstPath = "" && defaultGamePath = "")
+                    firstPath := savedPath
             } else if (defaultGamePath = "") {
-                SettingsService.UpdatePersistedValue("GamePath", client.exePath)
-                Logger.Info("GameLauncher", "识别到未知区服游戏路径：" client.exePath)
+                savedPath := this._PersistDetectedGamePath("GamePath", client.exePath, "识别到未知区服游戏路径")
+                if (savedPath = "")
+                    continue
+                if (firstPath = "")
+                    firstPath := savedPath
             }
         }
 
@@ -47,13 +51,14 @@ class GameLauncher {
         installed := ServerProfile.FindInstalledPaths(SettingsService.GetCommitted())
         for serverId, path in installed {
             detected := true
-            if (firstPath = "" && defaultGamePath = "")
-                firstPath := path
             if (identified.Has(serverId))
                 continue
             key := "GamePath" serverId
-            SettingsService.UpdatePersistedValue(key, path)
-            Logger.Info("GameLauncher", "扫描识别到 " serverId " 游戏路径：" path)
+            savedPath := this._PersistDetectedGamePath(key, path, "扫描识别到 " serverId " 游戏路径")
+            if (savedPath = "")
+                continue
+            if (firstPath = "" && defaultGamePath = "")
+                firstPath := savedPath
         }
 
         if (detected) {
@@ -66,6 +71,17 @@ class GameLauncher {
             message .= "`n`n" I18n.T("未检测到有效游戏路径，已清除下列无效路径记录：`n{2}", cleanedPaths.Length, this._JoinPaths(cleanedPaths))
         }
         MessageBox.Warning(message, I18n.T("识别失败"))
+    }
+
+    ; 持久化识别到的游戏路径，返回已提交值；未写入时返回空字符串
+    static _PersistDetectedGamePath(key, path, description) {
+        result := SettingsService.UpdatePersistedValue(key, path)
+        if (!result.success) {
+            Logger.Warn("GameLauncher", "保存识别到的游戏路径失败（" key "）：" result.message)
+            return ""
+        }
+        Logger.Info("GameLauncher", description "：" result.value)
+        return result.value
     }
 
     ; 路径数组拼成多行文本

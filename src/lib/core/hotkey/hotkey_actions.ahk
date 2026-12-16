@@ -634,18 +634,34 @@ class HotkeyActions {
         }
         try DllCall("SetThreadDpiAwarenessContext", "ptr", oldCtx, "ptr")
     }
+
     ; 快捷切换开局暂停开关
     static ActionBeginPauseSwitch(ThisHotkey) {
-        EventBus.Publish("SettingsToggleRequested", {key: "AutoBeginPause"})
+        result := SettingsService.ToggleAutoBeginSetting("AutoBeginPause")
+        this._PublishAutoBeginToggleResult("AutoBeginPause", result)
         if InStr(ThisHotkey, "Wheel")
             return
     }
 
     ; 快捷切换开局自动二倍速开关
     static ActionBeginSpeedSwitch(ThisHotkey) {
-        EventBus.Publish("SettingsToggleRequested", {key: "AutoBeginSpeed"})
+        result := SettingsService.ToggleAutoBeginSetting("AutoBeginSpeed")
+        this._PublishAutoBeginToggleResult("AutoBeginSpeed", result)
         if InStr(ThisHotkey, "Wheel")
             return
+    }
+
+    ; 发布自动开局开关切换结果，由界面层负责提示
+    static _PublishAutoBeginToggleResult(key, result) {
+        if (!result.success)
+            Logger.Warn("Settings", "单键设置写入失败：" result.message)
+        else
+            Logger.Info("Settings", (key = "AutoBeginSpeed" ? "切换开局自动二倍速 → " : "切换开局自动暂停 → ") (result.value = "1" ? "开" : "关"))
+        EventBus.Publish("AutoBeginToggleCompleted", {
+            key: key,
+            success: result.success,
+            value: result.value
+        })
     }
 
     ; 按住开局暂停

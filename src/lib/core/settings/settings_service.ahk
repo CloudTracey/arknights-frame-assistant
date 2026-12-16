@@ -9,8 +9,6 @@ class SettingsService {
         EventBus.Subscribe("SettingsApplyRequested", (*) => this.Apply())
         EventBus.Subscribe("SettingsCancelRequested", (*) => this.Cancel())
         EventBus.Subscribe("SettingsResetRequested", (*) => this.Reset())
-        EventBus.Subscribe("SettingsToggleRequested", (data) => this._HandleSettingsToggleRequested(data))
-        EventBus.Subscribe("ChangelogDismissRequested", (data) => this._HandleChangelogDismissRequested(data))
     }
 
     ; 当前已提交配置的只读快照
@@ -62,20 +60,20 @@ class SettingsService {
             LevelDetector.SyncGuardSetting()
     }
 
-    ; 单键配置变更唯一入口：原子写入 INI → 更新 Config 工作副本 → 发布 SettingsChanged
+    ; 单键配置变更入口：原子写入 INI → 更新 Config 工作副本 → 发布 SettingsChanged
     static UpdatePersistedValue(key, value) {
         if (key != "Frame"
             && !Config.AllHotkeys.Has(key)
             && !Config.AllCustom.Has(key)
             && !Config.AllImportant.Has(key)) {
-            return {success: false, message: "未知配置键：" key}
+            return this._SingleValueNotWritten(key, "未知配置键：" key)
         }
 
-        result := Config._PersistSingleValue(key, value)
-        if !result.success
-            return result
+        persistResult := Config._PersistSingleValue(key, value)
+        if (!persistResult.success)
+            return this._SingleValueNotWritten(key, persistResult.message)
 
-        committedValue := result.value
+        committedValue := persistResult.value
         if (key = "Frame") {
             Config.SetImportant("Frame", committedValue)
         } else if (Config.AllHotkeys.Has(key)) {
@@ -90,42 +88,31 @@ class SettingsService {
         if (key = "ThemeMode")
             Theme.Confirm(committedValue)
         EventBus.Publish("SettingsChanged", {key: key, value: committedValue})
-        return result
+        return this._SingleValueResult(key, committedValue, true, true, "committed", "")
     }
 
-    ; 处理热键动作发布的自动开局开关切换请求
-    static _HandleSettingsToggleRequested(data) {
-        if (data.key != "AutoBeginPause" && data.key != "AutoBeginSpeed")
-            return
-        isSpeed := (data.key = "AutoBeginSpeed")
-        currentValue := this._Committed.GetImportant(data.key)
+    ; 按当前已提交值取反自动开局开关，不读取调用方基准或窗口草稿
+    static ToggleAutoBeginSetting(key) {
+        currentValue := this._Committed.GetImportant(key)
         newValue := (currentValue = "1") ? "0" : "1"
-        result := this.UpdatePersistedValue(data.key, newValue)
-        if (!result.success) {
-            Logger.Warn("Settings", "单键设置写入失败：" result.message)
-            return
-        }
-        Logger.Info("Settings", (isSpeed ? "切换开局自动二倍速 → " : "切换开局自动暂停 → ") (newValue = "1" ? "开" : "关"))
-        if (newValue = "1") {
-            HideTrayTip()
-            SetTimer HideTrayTip, 0
-            ShowTrayTip(I18n.T(isSpeed ? "已开启开局自动二倍速" : "已开启开局自动暂停"), "AFA", "Mute")
-            SetTimer HideTrayTip, -3000
-        } else {
-            HideTrayTip()
-            SetTimer HideTrayTip, 0
-            ShowTrayTip(I18n.T(isSpeed ? "已关闭开局自动二倍速" : "已关闭开局自动暂停"), "AFA", "Mute")
-            SetTimer HideTrayTip, -3000
+        return this.UpdatePersistedValue(key, newValue)
+    }
+
+    ; 单键写入结果：success/committed 表示已落盘并替换快照；failedDomains 留给后续运行域投影结果
+    static _SingleValueResult(key, value, success, committed, status, message, failedDomains := []) {
+        return {
+            success: success,
+            committed: committed,
+            status: status,
+            key: key,
+            value: value,
+            message: message,
+            failedDomains: failedDomains
         }
     }
 
-    ; 处理更新公告忽略请求（经统一配置写口）
-    static _HandleChangelogDismissRequested(data) {
-        result := this.UpdatePersistedValue("DismissedChangelogVersion", data.version)
-        if (!result.success) {
-            Logger.Warn("Changelog", "忽略版本保存失败：" result.message)
-            MessageBox.Warning(I18n.T("更新公告已关闭，但忽略状态未能保存。下次启动可能会再次显示，请检查 Settings.ini 的写入权限。"), I18n.T("配置未保存"))
-        }
+    static _SingleValueNotWritten(key, message) {
+        return this._SingleValueResult(key, "", false, false, "not_written", message)
     }
 
     ; 保存并关闭

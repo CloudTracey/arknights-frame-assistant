@@ -40,7 +40,9 @@
 
 `GetHotkey()`/`GetImportant()`/`GetCustom()` 返回内存工作副本（`_HotkeySettings`/`_ImportantSettings`/`_CustomSettings`），目前仅由设置窗口（显示、编辑草稿与冲突标红）和设置协调边界使用。`SetHotkey()`/`SetImportant()`/`SetCustom()` 仅写内存。
 
-**已提交配置**由 `SettingsService` 持有的 `CommittedSettings` 只读快照承载，包含热键、重要设置、自定义设置和自定义按键的深拷贝。`Initialize()` 在加载与迁移完成后建立初始快照；保存/应用成功后再按规范化后的值整体重建，校验或持久化失败不改动。单键写入只用 `WithValue()` 替换本次实际写入的键（`Frame`/`Frame155` 成对同步），按键重置成功后只用 `WithHotkeys()` 替换热键与切换键，未提交的窗口草稿不会进入快照。自动暂停与自动二倍速切换由 `SettingsService` 按快照当前值取反并持久化，不读取工作副本。快照只提供查询与只读拷贝（`GetHotkeys()`/`GetCustomSettings()` 返回克隆 Map），更新方法返回新实例。热键、时序、游戏监控、关卡守卫、更新与公告、游戏启动与随游戏自启、游戏按键映射和帧率识别均以只读快照为唯一运行来源；具体包括热键注册、切换键、失焦悬停、自定义按键编译执行、帧率与点击/过帧延迟、`BackCeaseOperations`、自动退出、自动开局暂停、自动开局二倍速、`InLevelGuard`、更新源/渠道/自动检查开关、Token 使用与校验、忽略的更新/公告版本、游戏路径/启动开关以及首选区服。主题初始模式、初始语言与调试控制台、启动时的 Token 日志脱敏/自启提示/热键冲突检查、诊断导出也读取同一快照。草稿写入不改变这些运行行为，成功保存/应用或单键写入后才按新值生效。
+**已提交配置**由 `SettingsService` 持有的 `CommittedSettings` 只读快照承载，包含热键、重要设置、自定义设置和自定义按键的深拷贝。`Initialize()` 在加载与迁移完成后建立初始快照；保存/应用成功后再按规范化后的值整体重建，校验或持久化失败不改动。单键写入只用 `WithValue()` 替换本次实际写入的键（`Frame`/`Frame155` 成对同步），按键重置成功后只用 `WithHotkeys()` 替换热键与切换键，未提交的窗口草稿不会进入快照。自动暂停与自动二倍速切换由 `SettingsService.ToggleAutoBeginSetting()` 按快照当前值取反并持久化，不读取工作副本或调用方基准。快照只提供查询与只读拷贝（`GetHotkeys()`/`GetCustomSettings()` 返回克隆 Map），更新方法返回新实例。热键、时序、游戏监控、关卡守卫、更新与公告、游戏启动与随游戏自启、游戏按键映射和帧率识别均以只读快照为唯一运行来源；具体包括热键注册、切换键、失焦悬停、自定义按键编译执行、帧率与点击/过帧延迟、`BackCeaseOperations`、自动退出、自动开局暂停、自动开局二倍速、`InLevelGuard`、更新源/渠道/自动检查开关、Token 使用与校验、忽略的更新/公告版本、游戏路径/启动开关以及首选区服。主题初始模式、初始语言与调试控制台、启动时的 Token 日志脱敏/自启提示/热键冲突检查、诊断导出也读取同一快照。草稿写入不改变这些运行行为，成功保存/应用或单键写入后才按新值生效。
+
+**单键写入**：`SettingsService.UpdatePersistedValue(key, value)` 保留原有配置键写入与原子写盘流程，并返回包含 `success`/`committed`/`status`/`key`/`value`/`message`/`failedDomains` 的结构化结果；不对单键入口增加额外的设置键白名单或取值格式校验，调用方只传既有设置键及其值。成功后更新工作副本与 `WithValue()` 快照并发布 `SettingsChanged`；持久化失败不改已提交快照。自动开局开关由 `SettingsService.ToggleAutoBeginSetting()` 按当前已提交快照取反并返回结果，热键动作取得结果后发布 `AutoBeginToggleCompleted` 供界面层显示托盘反馈；公告界面直接调用单键入口并在未写入时提示。设置协调边界本身不弹窗、不发托盘提示。
 
 `LoadFromIni()` 一次性从 INI 重载全部三组设置，用于显式丢弃内存中的未保存修改（取消设置时）。
 
@@ -120,7 +122,7 @@
 
 更新系统支持 GitHub API 和国内源（腾讯云 COS+CDN）两源，`UpdateSource` 选首选源，失败自动降级备选源（`token_invalid`/`rate_limited` 静默降级）。国内源用 CDN 静态 `version.json`（`version`/`downloadUrl`/`releases`），`releases` 格式与 GitHub API 一致，复用 changelog 缓存。发布时 Action（`.github/workflows/release-sync.yml`）自动同步 exe 和 version.json 到 COS。
 
-更新检查、更新源/渠道选择、自动检查开关、GitHub Token 使用与验证、忽略更新/公告版本均从 `SettingsService.GetCommitted()` 读取。`GitHubTokenService` 的验证缓存绑定实际验证通过的 Token 值（`IsValidated(token)`），草稿 Token 的验证结果不会被误用于旧 Token，网络请求只使用本次检查的已提交 Token 或设置保存时显式传入的待校验 Token。自动检查发现已是最新时清除忽略记录、用户忽略版本及关闭公告都经 `SettingsService.UpdatePersistedValue()` 单键写入；失败不改动已提交快照。保存/应用后，下一次检查或公告判断使用新的已提交值。
+更新检查、更新源/渠道选择、自动检查开关、GitHub Token 使用与验证、忽略更新/公告版本均从 `SettingsService.GetCommitted()` 读取。`GitHubTokenService` 的验证缓存绑定实际验证通过的 Token 值（`IsValidated(token)`），草稿 Token 的验证结果不会被误用于旧 Token，网络请求只使用本次检查的已提交 Token 或设置保存时显式传入的待校验 Token。自动检查发现已是最新时清除忽略记录、用户忽略版本经 `SettingsService.UpdatePersistedValue()` 单键写入，关闭公告由 `ChangelogUI` 直接调用同一命令并在失败时提示；写入失败不改动已提交快照。保存/应用后，下一次检查或公告判断使用新的已提交值。
 
 单次更新检查固定使用 `Updater._DoCheck()` 开始时捕获的已提交快照：该快照贯穿 `VersionChecker.Check()`、Token 验证、每个源的重试、`rate_limited`/`token_invalid` 静默降级，传入 `ReleaseRepository.CheckGithub(localVersion, committed)` / `CheckDomestic(localVersion, committed)`，请求不再在重试间隔中混读新提交的渠道或 Token。检查结果带实际提供更新的 `source`（`github`/`domestic`），并随 `UpdateAvailable` 携带本次设置快照到下载流程；下载重试耗尽时 `_GetFallbackDownloadInfo()` 按**实际失败来源**选择另一源，并用同一快照执行备选源检查，所以首选源失败后由备选源提供的下载，若备选源也失败会真正回退回首选源。
 
