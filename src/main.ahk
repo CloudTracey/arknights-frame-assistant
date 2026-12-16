@@ -49,6 +49,7 @@
 #Include ./lib/core/hotkey/hotkey_service.ahk
 #Include ./lib/core/settings/hotkey_conflict_validator.ahk
 #Include ./lib/core/settings/committed_settings.ahk
+#Include ./lib/core/settings/settings_draft.ahk
 #Include ./lib/core/settings/settings_service.ahk
 #Include ./lib/core/updater/github_token_service.ahk
 #Include ./lib/core/updater/release_repository.ahk
