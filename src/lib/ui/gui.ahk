@@ -1361,9 +1361,9 @@ class GuiManager {
         }
         this.CommitTabSettings()
         this.SetIsModifiedFalse()
-        this.CaptureInitialSnapshot()
-        ; 清理无效路径只改内存工作副本，两个游戏路径控件都要回读
+        ; 规范化与清理后的路径已写回工作副本，两个游戏路径控件都要回读
         this._RefreshGamePathControls()
+        this.CaptureInitialSnapshot()
         this.Hide()
     }
 
@@ -1379,10 +1379,10 @@ class GuiManager {
         }
         this.CommitTabSettings()
         this.SetIsModifiedFalse()
-        ; 仅把热键与 SwitchHotkey 的初始快照更新为已保存的默认值
-        this.CaptureInitialSnapshot()
         ; 同 _OnSettingsSaved：应用后两个游戏路径控件回读
         this._RefreshGamePathControls()
+        ; 规范化后的路径显示先回填，再把当前控件值捕获为新基线
+        this.CaptureInitialSnapshot()
     }
 
     ; 处理设置取消

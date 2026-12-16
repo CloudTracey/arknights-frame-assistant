@@ -30,6 +30,10 @@ class CommittedSettings {
         return this._Hotkeys.Clone()
     }
 
+    GetImportantSettings() {
+        return this._Important.Clone()
+    }
+
     GetCustomSettings() {
         return this._Custom.Clone()
     }

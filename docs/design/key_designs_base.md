@@ -42,6 +42,8 @@
 
 **已提交配置**由 `SettingsService` 持有的 `CommittedSettings` 只读快照承载，包含热键、重要设置、自定义设置和自定义按键的深拷贝。`Initialize()` 在加载与迁移完成后建立初始快照；保存/应用成功后再按规范化后的值整体重建，校验或持久化失败不改动。单键写入只用 `WithValue()` 替换本次实际写入的键（`Frame`/`Frame155` 成对同步），按键重置成功后只用 `WithHotkeys()` 替换热键与切换键，未提交的窗口草稿不会进入快照。自动暂停与自动二倍速切换由 `SettingsService.ToggleAutoBeginSetting()` 按快照当前值取反并持久化，不读取工作副本或调用方基准。快照只提供查询与只读拷贝（`GetHotkeys()`/`GetCustomSettings()` 返回克隆 Map），更新方法返回新实例。热键、时序、游戏监控、关卡守卫、更新与公告、游戏启动与随游戏自启、游戏按键映射和帧率识别均以只读快照为唯一运行来源；具体包括热键注册、切换键、失焦悬停、自定义按键编译执行、帧率与点击/过帧延迟、`BackCeaseOperations`、自动退出、自动开局暂停、自动开局二倍速、`InLevelGuard`、更新源/渠道/自动检查开关、Token 使用与校验、忽略的更新/公告版本、游戏路径/启动开关以及首选区服。主题初始模式、初始语言与调试控制台、启动时的 Token 日志脱敏/自启提示/热键冲突检查、诊断导出也读取同一快照。草稿写入不改变这些运行行为，成功保存/应用或单键写入后才按新值生效。
 
+**设置草稿**由 `core/settings/settings_draft.ahk` 的 `SettingsDraft` 承载，覆盖热键、重要、自定义与自定义按键四组值。`SettingsService.CreateDraft()` 从当前已提交快照建立完整独立副本；`Clone()` 与 `GetHotkeys()`/`GetImportantSettings()`/`GetCustomSettings()`/`GetCustomHotkeys()` 均返回克隆，草稿编辑只改自身字段，规范化复用既有 `Config`/`Constants` 规则。设置窗口仍编辑 `Config` 工作副本（接入独立草稿由后续票完成）；`SettingsService.Init()` 收到保存/应用命令时先用 `_DraftFromWorkingCopy()` 复制旧工作副本的四组值为候选。`Save(draft)`/`Apply(draft)` 再克隆传入草稿，`_ValidateDraft(draft)`/`_PersistDraft(draft)` 只在这份候选上校验、清空已确认失效路径、规范化游戏路径并落盘；失败不改写传入草稿、窗口工作副本、已提交快照或运行态。成功后按规范化候选重建已提交快照，并用 `Config.ReplaceWorkingCopy(draft)` 写回旧工作副本供窗口回显与建立新基线；`GuiManager` 在 `SettingsSaved`/`SettingsApplied` 中先回读规范化路径控件，再捕获初始快照。`Config.SaveAllToIni(settings)` 只接收显式值集，不读取内部工作副本。
+
 **单键写入**：`SettingsService.UpdatePersistedValue(key, value)` 保留原有配置键写入与原子写盘流程，并返回包含 `success`/`committed`/`status`/`key`/`value`/`message`/`failedDomains` 的结构化结果；不对单键入口增加额外的设置键白名单或取值格式校验，调用方只传既有设置键及其值。成功后更新工作副本与 `WithValue()` 快照并发布 `SettingsChanged`；持久化失败不改已提交快照。自动开局开关由 `SettingsService.ToggleAutoBeginSetting()` 按当前已提交快照取反并返回结果，热键动作取得结果后发布 `AutoBeginToggleCompleted` 供界面层显示托盘反馈；公告界面直接调用单键入口并在未写入时提示。设置协调边界本身不弹窗、不发托盘提示。
 
 `LoadFromIni()` 一次性从 INI 重载全部三组设置，用于显式丢弃内存中的未保存修改（取消设置时）。
@@ -56,11 +58,11 @@
 
 异常退出可能留下 `Settings.ini.bak-<tick>-<rand>`、`Settings.ini.tmp-<tick>-<rand>` 与 `CustomHotkeys.json.tmp-<tick>-<rand>`；`SettingsService.Initialize()` 启动时调用 `Config.CleanupStaleFiles()` / `CustomHotkeyStore.CleanupStaleFiles()` 按该命名模式清理（`CustomHotkeys.json.bak` 是损坏文件备份，不清理）。
 
-**保存失败可回滚**：`SaveAllToIni()` 通过 `ReplaceFileW` 的备份参数原子保留提交前的 Settings.ini，`SettingsService` 在 `CustomHotkeys.json` 也写成功后才删除该备份（`Config.DiscardIniBackup`）；后者写入失败时用备份原子替换回去（`Config.RollbackIni`），因此两个文件要么一起更新、要么都保持原状。回滚本身失败时保留备份并记录路径，提示用户配置可能已被部分修改。
+**保存失败可回滚**：`SaveAllToIni(settings)` 通过 `ReplaceFileW` 的备份参数原子保留提交前的 Settings.ini，`SettingsService` 在 `CustomHotkeys.json` 也写成功后才删除该备份（`Config.DiscardIniBackup`）；后者写入失败时用备份原子替换回去（`Config.RollbackIni`），因此两个文件要么一起更新、要么都保持原状。回滚本身失败时保留备份并记录路径，提示用户配置可能已被部分修改。
 
-计划任务不在文件事务内：保存前由 `SettingsService._SnapshotAutoStartState()` 从**已提交配置**读取开关与路径，自启应用后任何失败都用 `_RestoreAutoStart()` 把任务恢复到该状态；恢复任务走 `EnsureTask` 而不走 `Apply`，因为待恢复的路径可能刚被用户确认清除或游戏已卸载，不能再做存在性校验。待应用的自启开关与路径由 `_BuildAutoStartCandidate()` 从本次提交的草稿显式收集并传给 `_ApplyGameAutoStart(candidate)`，其中路径经 `GameAutoStartManager.NormalizeConfiguredGamePaths()` 规范化、去重；`GameAutoStartManager.GetConfiguredGamePaths(settings)` 只消费调用方传入的设置快照，启动校准 `Reconcile()` 传入 `SettingsService.GetCommitted()`。任务恢复失败时提示用户重启 AFA，启动校准会再次对齐。
+计划任务不在文件事务内：保存前由 `SettingsService._SnapshotAutoStartState()` 从**已提交配置**读取开关与路径，自启应用后任何失败都用 `_RestoreAutoStart()` 把任务恢复到该状态；恢复任务走 `EnsureTask` 而不走 `Apply`，因为待恢复的路径可能刚被用户确认清除或游戏已卸载，不能再做存在性校验。待应用的自启开关与路径由 `_BuildAutoStartCandidate(draft)` 从本次提交的候选草稿显式收集并传给 `_ApplyGameAutoStart(candidate)`，其中路径经 `GameAutoStartManager.NormalizeConfiguredGamePaths()` 规范化、去重；`GameAutoStartManager.GetConfiguredGamePaths(settings)` 只消费调用方传入的设置快照，启动校准 `Reconcile()` 传入 `SettingsService.GetCommitted()`。任务恢复失败时提示用户重启 AFA，启动校准会再次对齐。
 
-所有已配置的游戏路径（`GamePath` 与 `GamePath<Id>`）在写入 INI 前由 `SettingsService._NormalizeDraftGamePaths()` 规范化为绝对长路径（与「随游戏自动启动」是否开启无关）；任务订阅仍会内部规范化并去重。保存成功后 GUI 经 `_RefreshGamePathControls()` 从内存回读，不再有独立的路径规范化事件。保存失败时磁盘保持旧值，取消/重开时 GUI 回读旧值。
+所有已配置的游戏路径（`GamePath` 与 `GamePath<Id>`）在写入 INI 前由 `SettingsService._NormalizeDraftGamePaths(draft)` 只规范化为候选草稿中的绝对长路径（与「随游戏自动启动」是否开启无关）；任务订阅仍会内部规范化并去重。保存成功后 GUI 经 `_RefreshGamePathControls()` 从已写回的工作副本回读，不再有独立的路径规范化事件。保存失败时窗口正在编辑的值、磁盘与已提交配置都保持提交前状态，取消/重开时 GUI 回读旧值。
 
 `Read*FromIni` 的取值也过一遍 `_NormalizeHotkeyValue`（热键串键）；`Set*` 同样规范化后再写内存——因此内存工作副本与 INI 的取值形态一致，GUI 不会显示大写主键。工作副本入口统一规范化 `ThemeMode`（`LoadFromIni`/`SetImportant` 内），单键写盘由 `_PersistSingleValue` 再规范化一次。
 

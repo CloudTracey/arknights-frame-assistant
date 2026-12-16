@@ -5,8 +5,8 @@ class SettingsService {
     static _Committed := ""
 
     static Init() {
-        EventBus.Subscribe("SettingsSaveRequested", (*) => this.Save())
-        EventBus.Subscribe("SettingsApplyRequested", (*) => this.Apply())
+        EventBus.Subscribe("SettingsSaveRequested", (*) => this.Save(this._DraftFromWorkingCopy()))
+        EventBus.Subscribe("SettingsApplyRequested", (*) => this.Apply(this._DraftFromWorkingCopy()))
         EventBus.Subscribe("SettingsCancelRequested", (*) => this.Cancel())
         EventBus.Subscribe("SettingsResetRequested", (*) => this.Reset())
     }
@@ -14,6 +14,11 @@ class SettingsService {
     ; 当前已提交配置的只读快照
     static GetCommitted() {
         return this._Committed
+    }
+
+    ; 从当前已提交配置建立独立的设置草稿
+    static CreateDraft() {
+        return SettingsDraft.FromCommitted(this._Committed)
     }
 
     ; 启动时加载设置
@@ -39,12 +44,31 @@ class SettingsService {
 
     ; 内部：从当前工作副本建立已提交配置快照
     static _CaptureCommitted() {
+        return this._CreateCommitted(this._DraftFromWorkingCopy())
+    }
+
+    ; 内部：把显式设置值集规范化为新的已提交快照
+    static _CreateCommitted(draft) {
+        return CommittedSettings(
+            draft.GetHotkeys(),
+            draft.GetImportantSettings(),
+            draft.GetCustomSettings(),
+            Config.NormalizeCustomHotkeys(draft.GetCustomHotkeys())
+        )
+    }
+
+    ; 内部：从旧配置工作副本复制候选草稿
+    static _DraftFromWorkingCopy() {
+        hotkeys := Map()
+        for key in Config.AllHotkeys
+            hotkeys[key] := Config.GetHotkey(key)
         important := Map()
         for key in Config.AllImportant
             important[key] := Config.GetImportant(key)
-        if important.Has("Frame155")
-            important["Frame155"] := important["Frame"]
-        return CommittedSettings(Config.AllHotkeys, important, Config.AllCustom, Config.NormalizeCustomHotkeys(Config.AllCustomHotkeys))
+        custom := Map()
+        for key in Config.AllCustom
+            custom[key] := Config.GetCustom(key)
+        return SettingsDraft(hotkeys, important, custom, Config.AllCustomHotkeys)
     }
 
     ; 内部：刷新与配置相关的运行时缓存
@@ -116,13 +140,13 @@ class SettingsService {
     }
 
     ; 保存并关闭
-    static Save() {
-        this._SaveOrApply(false)
+    static Save(draft) {
+        this._SaveOrApply(draft, false)
     }
 
     ; 应用设置
-    static Apply() {
-        this._SaveOrApply(true)
+    static Apply(draft) {
+        this._SaveOrApply(draft, true)
     }
 
     ; 取消设置修改
@@ -158,11 +182,12 @@ class SettingsService {
         Logger.Info("Settings", "已重置按键并保存默认设置")
     }
 
-    ; 内部：保存/应用共用流程
-    static _SaveOrApply(isApply) {
+    ; 内部：保存/应用共用流程；只在校验与持久化候选副本
+    static _SaveOrApply(submittedDraft, isApply) {
+        draft := submittedDraft.Clone()
         saved := false
         try {
-            if (!this._ValidateAndPersist()) {
+            if (!this._ValidateAndPersist(draft)) {
                 Logger.Warn("Settings", isApply ? "设置应用中止" : "设置保存中止")
                 return
             }
@@ -186,27 +211,28 @@ class SettingsService {
         }
     }
 
-    ; 内部：验证并持久化当前 Config 工作副本
-    static _ValidateAndPersist() {
+    ; 内部：验证并持久化显式传入的候选草稿
+    static _ValidateAndPersist(draft) {
         EventBus.Publish("HotkeyOff")        ; Legacy
         EventBus.Publish("UnsetSwitchKey")   ; Legacy
         EventBus.Publish("SettingsSaveStarting")
 
-        draft := this._ValidateDraft()
-        if (!draft.success)
+        validation := this._ValidateDraft(draft)
+        if (!validation.success)
             return false
-        if (!this._PersistDraft(draft))
+        if (!this._PersistDraft(draft, validation))
             return false
-        this._Committed := this._CaptureCommitted()
+        this._Committed := this._CreateCommitted(draft)
+        Config.ReplaceWorkingCopy(draft)
         return true
     }
 
     ; 内部：校验草稿；返回 {success, missingEntries, missingPaths}
-    static _ValidateDraft() {
-        Logger.RegisterSecret(Config.GetImportant("GitHubToken"))
+    static _ValidateDraft(draft) {
+        Logger.RegisterSecret(draft.GetImportant("GitHubToken"))
 
-        currentToken := Config.GetImportant("GitHubToken")
-        persistedToken := Config.ReadImportantFromIni("GitHubToken")
+        currentToken := draft.GetImportant("GitHubToken")
+        persistedToken := this._Committed.GetImportant("GitHubToken")
         if (currentToken != "" && currentToken != persistedToken) {
             tokenResult := GitHubTokenService.Validate(currentToken)
             if (!tokenResult.valid) {
@@ -233,7 +259,7 @@ class SettingsService {
         missingPaths := []
         pathEntries := []   ; {key, path, serverId}，只保留非空配置项供后续区服校验
         for entry in ServerProfile.AllGamePathEntries() {
-            value := Config.GetImportant(entry.key)
+            value := draft.GetImportant(entry.key)
             if (value = "")
                 continue
             attrs := FileExist(value)
@@ -250,7 +276,7 @@ class SettingsService {
                 Logger.Warn("Settings", "保存中止：用户选择自行修正无效路径，共 " missingEntries.Length " 条")
                 return {success: false}
             }
-            ; 只记录清理意图，真正改工作副本推迟到落盘前（_ClearConfirmedPaths）
+            ; 只记录清理意图，真正清空候选草稿推迟到落盘前（_ClearConfirmedPaths）
         }
         for item in pathEntries {
             info := ServerProfile.FromExePath(item.path)
@@ -263,7 +289,7 @@ class SettingsService {
         }
 
         ; 校验自定义按键功能与参数
-        for i, entry in Config.AllCustomHotkeys {
+        for i, entry in draft.GetCustomHotkeys() {
             result := CustomScriptEngine.Validate(entry.Func, entry.Arg)
             if (!result.success) {
                 name := entry.Name != "" ? entry.Name : I18n.T("自定义按键 {1}", i)
@@ -276,13 +302,11 @@ class SettingsService {
         return {success: true, missingEntries: missingEntries, missingPaths: missingPaths}
     }
 
-    static _PersistDraft(draft) {
-        autoStartState := this._SnapshotAutoStartState()
-        autoStartSnapshot := this._SnapshotPaths(draft.missingEntries)
-        this._ClearConfirmedPaths(draft.missingEntries)
-        autoStartCandidate := this._BuildAutoStartCandidate()
+    static _PersistDraft(draft, validation) {
+        autoStartState := this._SnapshotAutoStartState(draft)
+        this._ClearConfirmedPaths(draft, validation.missingEntries)
+        autoStartCandidate := this._BuildAutoStartCandidate(draft)
         autoStartOk := this._ApplyGameAutoStart(autoStartCandidate)
-        this._RestorePaths(autoStartSnapshot)
         if (!autoStartOk) {
             Logger.Warn("Settings", "保存中止：随游戏自动启动设置应用失败")
             this._RestoreAutoStart(autoStartState)
@@ -290,17 +314,16 @@ class SettingsService {
         }
 
         ; 保存到 INI；已确认的失效路径清理在此提交
-        this._ClearConfirmedPaths(draft.missingEntries)
-        this._NormalizeDraftGamePaths()
+        this._NormalizeDraftGamePaths(draft)
 
-        saveResult := Config.SaveAllToIni()
+        saveResult := Config.SaveAllToIni(draft)
         if (!saveResult.success) {
             this._ShowSaveFailure(saveResult.message, this._RestoreAutoStart(autoStartState))
             return false
         }
 
         ; 落盘自定义按键（独立文件）
-        customSaveResult := CustomHotkeyStore.Save(Config.AllCustomHotkeys)
+        customSaveResult := CustomHotkeyStore.Save(draft.GetCustomHotkeys())
         if (!customSaveResult.success) {
             Logger.Warn("Settings", "保存中止：自定义按键文件写入失败：" customSaveResult.message)
             rollback := this._RollbackPersistence(saveResult.backup, autoStartState)
@@ -309,7 +332,7 @@ class SettingsService {
             return false
         }
         Config.DiscardIniBackup(saveResult.backup)
-        this._LogConfirmedPathsCleared(draft.missingEntries, draft.missingPaths)
+        this._LogConfirmedPathsCleared(validation.missingEntries, validation.missingPaths)
         return true
     }
 
@@ -335,8 +358,8 @@ class SettingsService {
     }
 
     ; 内部：捕获提交前的自启状态（保存失败时用于恢复任务）
-    static _SnapshotAutoStartState() {
-        if !Config.AllImportant.Has("AutoStartWithGame")
+    static _SnapshotAutoStartState(draft) {
+        if !draft.AllImportant.Has("AutoStartWithGame")
             return {supported: false, enabled: false, paths: []}
         enabled := this._Committed.GetImportant("AutoStartWithGame") = "1"
         if (!enabled)
@@ -345,17 +368,23 @@ class SettingsService {
     }
 
     ; 内部：读取本次提交的自启候选值
-    static _BuildAutoStartCandidate() {
-        enabled := (Config.GetImportant("AutoStartWithGame") = "1")
+    static _BuildAutoStartCandidate(draft) {
+        enabledValue := draft.GetImportant("AutoStartWithGame")
+        enabled := (enabledValue = "1")
         candidates := []
         for entry in ServerProfile.AllGamePathEntries()
-            candidates.Push(Config.GetImportant(entry.key))
-        return {enabled: enabled, paths: GameAutoStartManager.NormalizeConfiguredGamePaths(candidates)}
+            candidates.Push(draft.GetImportant(entry.key))
+        return {
+            supported: draft.AllImportant.Has("AutoStartWithGame"),
+            enabled: enabled,
+            enabledValue: enabledValue,
+            paths: GameAutoStartManager.NormalizeConfiguredGamePaths(candidates)
+        }
     }
 
     ; 应用随游戏自动启动配置（外部任务成功后才保存开关）
     static _ApplyGameAutoStart(candidate) {
-        if !Config.AllImportant.Has("AutoStartWithGame")
+        if !candidate.supported
             return true
 
         enabled := candidate.enabled
@@ -371,7 +400,7 @@ class SettingsService {
             return true
         }
 
-        if (enabled && Config.GetImportant("AutoStartWithGame") != "1") {
+        if (enabled && candidate.enabledValue != "1") {
             result := MessageBox.Confirm(I18n.T("启用此功能需要开启 Windows 的“进程创建成功审核”。`nWindows 将为进程启动记录安全日志；关闭此功能后，审核设置仍会保留。`n`n是否继续？"), I18n.T("启用随游戏自动启动"))
             if (result = "No")
                 return false
@@ -436,35 +465,21 @@ class SettingsService {
     }
 
     ; 内部：把已配置的游戏路径规范化为绝对长路径
-    static _NormalizeDraftGamePaths() {
+    static _NormalizeDraftGamePaths(draft) {
         for entry in ServerProfile.AllGamePathEntries() {
-            gamePath := Config.GetImportant(entry.key)
+            gamePath := draft.GetImportant(entry.key)
             if (gamePath = "")
                 continue
             normalized := GameAutoStartManager.NormalizeGamePath(gamePath)
             if (normalized != "" && normalized != gamePath)
-                Config.SetImportant(entry.key, normalized)
+                draft.SetImportant(entry.key, normalized)
         }
     }
 
-    ; 暂存配置项当前值；返回 Map(key → value)
-    static _SnapshotPaths(entries) {
-        snapshot := Map()
-        for entry in entries
-            snapshot[entry.key] := Config.GetImportant(entry.key)
-        return snapshot
-    }
-
-    ; 还原 _SnapshotPaths 暂存的值
-    static _RestorePaths(snapshot) {
-        for key, value in snapshot
-            Config.SetImportant(key, value)
-    }
-
-    ; 清空已确认的失效路径（内存工作副本）
-    static _ClearConfirmedPaths(missingEntries) {
+    ; 在候选草稿中清空已确认的失效路径
+    static _ClearConfirmedPaths(draft, missingEntries) {
         for entry in missingEntries
-            Config.SetImportant(entry.key, "")
+            draft.SetImportant(entry.key, "")
     }
 
     ; 记录已提交的失效路径清理
