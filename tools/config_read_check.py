@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""AFA 旧配置读取入口静态边界检查。
+"""AFA 旧配置工作副本读写入口静态边界检查。
 
 运行时只能通过 SettingsService.GetCommitted() 查询已提交配置；配置存储
 src/lib/base/config.ahk 内部读取文件、以及迁移期间登记的白名单文件例外。
-普通源码出现受限配置读取入口或直接调用 IniRead 即失败；main.ahk 的
+普通源码出现受限配置读取/工作副本写入入口或直接调用 IniRead 即失败；main.ahk 的
 ReadStartupLanguage 启动预读除外。
 """
 
@@ -21,9 +21,6 @@ DEFAULT_SRC = ROOT / "src"
 CONFIG_STORAGE_PATH = "lib/base/config.ahk"
 LEGACY_READ_WHITELIST = {
     "lib/core/settings/settings_service.ahk",
-    "lib/ui/custom_key_editor.ahk",
-    "lib/ui/gui.ahk",
-    "lib/ui/key_bind.ahk",
 }
 
 LEGACY_READ_MEMBERS = frozenset(
@@ -44,11 +41,30 @@ LEGACY_READ_MEMBERS = frozenset(
     }
 )
 STARTUP_ONLY_READ_MEMBERS = frozenset({"ReadStartupLanguage"})
+LEGACY_WRITE_MEMBERS = frozenset(
+    {
+        "SetHotkey",
+        "SetImportant",
+        "SetCustom",
+        "AddCustomHotkey",
+        "RemoveCustomHotkeyAt",
+        "SetCustomHotkeyField",
+        "ResetHotkeyToDefaults",
+        "SaveHotkeysToIni",
+        "ReplaceWorkingCopy",
+    }
+)
 _CONFIG_READ_RE = re.compile(
     r"\bConfig\s*\.\s*("
     + "|".join(
         sorted(LEGACY_READ_MEMBERS | STARTUP_ONLY_READ_MEMBERS, key=lambda name: (-len(name), name))
     )
+    + r")\b",
+    re.IGNORECASE,
+)
+_CONFIG_WRITE_RE = re.compile(
+    r"\bConfig\s*\.\s*("
+    + "|".join(sorted(LEGACY_WRITE_MEMBERS, key=lambda name: (-len(name), name)))
     + r")\b",
     re.IGNORECASE,
 )
@@ -113,6 +129,10 @@ def scan_source(rel_path: str, text: str) -> list[tuple[int, str]]:
             continue
         lineno = code.count("\n", 0, match.start()) + 1
         violations.append((lineno, member))
+    for match in _CONFIG_WRITE_RE.finditer(code):
+        member = match.group(1)
+        lineno = code.count("\n", 0, match.start()) + 1
+        violations.append((lineno, member))
     for match in _DIRECT_INI_READ_RE.finditer(code):
         lineno = code.count("\n", 0, match.start()) + 1
         violations.append((lineno, "IniRead"))
@@ -153,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL: config read boundary check found {len(violations)} violation(s)")
         for violation in violations:
             print("  " + violation)
-        print("运行时请查询 SettingsService.GetCommitted()；迁移白名单登记在 tools/config_read_check.py")
+        print("运行时请查询 SettingsService.GetCommitted()，窗口请使用 SettingsDraft；迁移白名单登记在 tools/config_read_check.py")
         return 1
 
     print("PASS: config read boundary check passed")
