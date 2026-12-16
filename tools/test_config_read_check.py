@@ -38,6 +38,25 @@ class ConfigReadCheckTests(unittest.TestCase):
                 )
                 self.assertEqual(len(violations), 1)
 
+    def test_flags_legacy_working_copy_writes(self) -> None:
+        expressions = [
+            'Config.SetHotkey("x", "a")',
+            'Config.SetImportant("x", "1")',
+            'Config.SetCustom("x", "1")',
+            "Config.AddCustomHotkey()",
+            "Config.RemoveCustomHotkeyAt(1)",
+            'Config.SetCustomHotkeyField(1, "Key", "a")',
+            "Config.ResetHotkeyToDefaults()",
+            "Config.SaveHotkeysToIni()",
+            "Config.ReplaceWorkingCopy(draft)",
+        ]
+        for expression in expressions:
+            with self.subTest(expression=expression):
+                violations = config_read_check.scan_source(
+                    "lib/ui/example.ahk", f"value := {expression}\n"
+                )
+                self.assertEqual(len(violations), 1)
+
     def test_reports_line_number_and_member(self) -> None:
         violations = config_read_check.scan_source(
             "lib/core/example.ahk",
@@ -66,9 +85,6 @@ class ConfigReadCheckTests(unittest.TestCase):
             config_read_check.LEGACY_READ_WHITELIST,
             {
                 "lib/core/settings/settings_service.ahk",
-                "lib/ui/custom_key_editor.ahk",
-                "lib/ui/gui.ahk",
-                "lib/ui/key_bind.ahk",
             },
         )
         for rel_path in config_read_check.LEGACY_READ_WHITELIST:

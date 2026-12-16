@@ -42,12 +42,11 @@
 
 | 事件 | 说明 |
 |------|------|
-| `SettingsSaveRequested` / `SettingsApplyRequested` / `SettingsCancelRequested` / `SettingsResetRequested` | 设置命令 |
-| `SettingsSaved` / `SettingsApplied` / `SettingsCancelled` / `SettingsReset` | 设置事实 |
+| `SettingsSaveRequested` / `SettingsApplyRequested` / `SettingsCancelRequested` / `SettingsResetRequested` | 设置命令；保存/应用携带 `{draft: 窗口当前设置草稿的副本}` |
+| `SettingsSaved` / `SettingsApplied` / `SettingsCancelled` / `SettingsReset` | 设置事实；保存/应用携带 `{success: true, committed: 新已提交快照}` |
 | `SettingsChanged` | 单键设置已持久化并替换进已提交配置；已迁移的运行缓存据此按快照刷新 |
 | `SettingsSaveStarting` | 保存前通知 |
 | `AutoBeginToggleCompleted` | 自动暂停或自动二倍速开关切换结果（`key`、`success`、`value`，界面层据此显示托盘反馈） |
-| `SettingsViewRefreshRequested` | 请求刷新设置视图 |
 
 ### 更新
 
@@ -86,6 +85,6 @@
 | 工具 | 命令 | 何时必须运行 |
 |------|------|--------------|
 | `tools/layer_check.py` | `python -X utf8 tools/layer_check.py --baseline KNOWN_VIOLATIONS` | 涉及跨模块引用或 include 顺序的改动 |
-| `tools/config_read_check.py` | `python -X utf8 tools/config_read_check.py`（规则自测：`python -X utf8 tools/test_config_read_check.py`） | 涉及运行时读取设置、配置存储或迁移白名单的改动（已接入 CI） |
+| `tools/config_read_check.py` | `python -X utf8 tools/config_read_check.py`（规则自测：`python -X utf8 tools/test_config_read_check.py`） | 涉及运行时读取设置、旧工作副本读写、配置存储或迁移白名单的改动（已接入 CI） |
 | `tools/event_contract_check.py` | `python -X utf8 tools/event_contract_check.py` | 涉及 `EventBus.Publish/Subscribe` 的改动（已接入 CI） |
 | `tools/i18n_check.py` | `python -X utf8 tools/i18n_check.py` | 涉及文案或语言资源的改动 |

@@ -17,7 +17,7 @@ class CustomKeyEditor {
     static Open(index) {
         ; 单实例：已打开则先以取消语义关闭（未保存修改丢弃）
         this.Close()
-        entries := Config.AllCustomHotkeys
+        entries := GuiManager.GetDraft().GetCustomHotkeys()
         if index < 1 || index > entries.Length {
             Logger.Warn("CustomKeyEditor", "打开失败：行号越界 " index)
             return
@@ -140,10 +140,11 @@ class CustomKeyEditor {
             return
         }
         typeCode := this._IndexToType(this.TypeDDL.Value)
-        Config.SetCustomHotkeyField(this.RowIndex, "Name", name)
-        Config.SetCustomHotkeyField(this.RowIndex, "Func", funcCode)
-        Config.SetCustomHotkeyField(this.RowIndex, "Arg", arg)
-        Config.SetCustomHotkeyField(this.RowIndex, "Type", typeCode)
+        draft := GuiManager.GetDraft()
+        draft.SetCustomHotkeyField(this.RowIndex, "Name", name)
+        draft.SetCustomHotkeyField(this.RowIndex, "Func", funcCode)
+        draft.SetCustomHotkeyField(this.RowIndex, "Arg", arg)
+        draft.SetCustomHotkeyField(this.RowIndex, "Type", typeCode)
         GuiManager.RefreshCustomRow(this.RowIndex)
         GuiManager.TrackCustomHotkeysChange()
         GuiManager.RefreshHotkeyConflicts()
@@ -160,7 +161,7 @@ class CustomKeyEditor {
         result := MessageBox.Confirm(I18n.T("确定删除该自定义按键吗？"), I18n.T("删除自定义按键"))
         if result != "Yes"
             return
-        Config.RemoveCustomHotkeyAt(this.RowIndex)
+        GuiManager.GetDraft().RemoveCustomHotkeyAt(this.RowIndex)
         GuiManager.RefreshCustomHotkeyRows()
         GuiManager.TrackCustomHotkeysChange()
         GuiManager.RefreshHotkeyConflicts()
