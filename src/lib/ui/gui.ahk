@@ -1394,7 +1394,6 @@ class GuiManager {
         if (this._LanguageChanged) {
             this._LanguageChanged := false
             this.Rebuild()
-            ; 同上
             this.SetIsModifiedFalse()
             this.CaptureInitialSnapshot()
             this.Show()
@@ -1627,6 +1626,7 @@ class GuiManager {
 
     ; 隐藏GUI窗口
     static Hide() {
+        CustomKeyEditor.Close()
         EventBus.Publish("GuiHideStopHook")
         this.MainGui.Hide()
         this._Draft := ""
