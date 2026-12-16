@@ -112,7 +112,7 @@ class HotkeyConflictValidator {
     }
 
     ; 设置界面显示名称（错误提示用）
-    static GetDisplayName(controlName, customHotkeys := "") {
+    static GetDisplayName(controlName, customHotkeys) {
         if Constants.KeyNames.Has(controlName)
             return I18n.T(Constants.KeyNames[controlName])
         if Constants.CustomNames.Has(controlName)
