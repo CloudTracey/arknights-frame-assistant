@@ -16,7 +16,7 @@
 - [x] 完全退出 AFA，备份 `%AppData%\ArknightsFrameAssistant\PC`（至少含 `Settings.ini`、`CustomHotkeys.json` 与需要保留的缓存），测试结束后还原。
 - [x] 以管理员权限源码运行当前分支；确认可以查看 `%AppData%\ArknightsFrameAssistant\PC\logs` 下的日志，并准备一个使用后删除的测试 Token（不要把真实 Token 写入清单或反馈）。
 - [x] 记录 `Settings.ini` 中 `[Main]` 的 `Language`、`ThemeMode`、`DebugEnabled`、`GitHubTokenProtected`、`GamePath`、`AutoStartWithGame`，以及一组热键绑定和 `ClickDelay` 的当前值，作为已提交基线。
-- [x] 实现侧已通过以下静态检查（无需手工重复，仅作为结果记录）：`python -X utf8 tools/test_config_read_check.py`（10 项规则自测）、`python -X utf8 tools/config_read_check.py`、`python -X utf8 tools/layer_check.py --baseline KNOWN_VIOLATIONS`、`python -X utf8 tools/event_contract_check.py`、`python -X utf8 tools/i18n_check.py`。
+- [x] 实现侧已通过以下静态检查（无需手工重复，仅作为结果记录）：`python -X utf8 tools/test_config_read_check.py`（12 项规则自测）、`python -X utf8 tools/config_read_check.py`、`python -X utf8 tools/layer_check.py --baseline KNOWN_VIOLATIONS`、`python -X utf8 tools/event_contract_check.py`、`python -X utf8 tools/i18n_check.py`。
 
 ---
 

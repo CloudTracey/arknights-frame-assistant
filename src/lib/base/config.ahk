@@ -153,7 +153,6 @@ class Config {
         return IniRead(this.IniFile, "Main", key, defaultVal)
     }
 
-    ; 启动早期（已提交快照建立前）单例提示所需的语言预读
     static ReadStartupLanguage() {
         if this.IniFile = ""
             this.InitPath()

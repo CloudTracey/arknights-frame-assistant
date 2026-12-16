@@ -46,7 +46,7 @@
 
 普通运行域不得读取 `Config` 工作副本或直接读 INI，只能查询 `SettingsService.GetCommitted()` 返回的已提交快照。热键注册、切换键、失焦悬停、自定义按键编译执行、帧率/点击/过帧延迟、自动退出、自动开局暂停/二倍速、关卡守卫开关、更新相关模块、游戏启动/路径识别/随游戏自启、游戏按键映射、帧率识别的区服选择、主题初始状态、调试控制台、启动收尾检查与诊断导出均按此读取。`Theme.Init()` 不再自行读配置，初始 `SavedMode` 由 `SettingsService.Initialize()` 在快照建立后传入 `Theme.Confirm()`；启动早期单例冲突提示早于快照，只经配置存储的 `Config.ReadStartupLanguage()` 预读语言。`LoadFromIni()` 仅由设置协调边界用于取消时丢弃工作副本草稿，不改变已提交快照。
 
-`Config.NormalizeCustomHotkeys(entries)` 是自定义按键类型/功能宽容校验与 `Index` 生成的唯一内存入口；建立已提交快照时经它生成已校验拷贝，运行时不再重读 `CustomHotkeys.json`。`tools/config_read_check.py` 阻止普通运行域调用 `Config` 的旧读取入口（`Get*`/`All*`/`Read*FromIni`/`LoadFromIni` 等）；仅配置存储自身与迁移白名单（设置窗口的 `gui.ahk`/`custom_key_editor.ahk`/`key_bind.ahk` 与设置协调边界 `settings_service.ahk`）豁免。
+`Config.NormalizeCustomHotkeys(entries)` 是自定义按键类型/功能宽容校验与 `Index` 生成的唯一内存入口；建立已提交快照时经它生成已校验拷贝，运行时不再重读 `CustomHotkeys.json`。`tools/config_read_check.py` 阻止普通运行域调用 `Config` 的受限读取入口（`Get*`/`All*`/`Read*FromIni`/`LoadFromIni` 以及仅供启动预读的 `ReadStartupLanguage` 等）或直接调用 `IniRead`；仅 `main.ahk` 的 `ReadStartupLanguage` 启动预读、配置存储自身与迁移白名单（设置窗口的 `gui.ahk`/`custom_key_editor.ahk`/`key_bind.ahk` 与设置协调边界 `settings_service.ahk`）豁免。检查按不区分大小写的 `.ahk` 扩展名枚举源码，无法按 UTF-8 解码的文件直接判失败；白名单随后续票收紧直至清零。
 
 `AllHotkeys`/`AllImportant`/`AllCustom` 三个属性直接返回内存 Map 的引用，供遍历使用——注意 `AllHotkeys` 的值是"真实键值"（`RealNewkeyFormat`），而 GUI 显示的是 `VirtualNewkeyFormat` 后的可读值。
 
