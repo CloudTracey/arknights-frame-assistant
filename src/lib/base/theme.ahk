@@ -52,9 +52,6 @@ class Theme {
             return
         this._Ready := true
         this._LogCallback := ObjBindMethod(this, "_FlushLogs")
-        try this.SavedMode := this.Normalize(Config.ReadImportantFromIni("ThemeMode"))
-        catch as err
-            this._WarnOnce("ReadThemeMode", "读取主题设置失败，使用 auto：" err.Message)
         this._RefreshCallback := ObjBindMethod(this, "Refresh")
         this._SubclassPtr := CallbackCreate(ObjBindMethod(this, "_Subclass"), , 6)
         ; WM_SETTINGCHANGE / WM_THEMECHANGED / WM_SYSCOLORCHANGE

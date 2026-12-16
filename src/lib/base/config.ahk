@@ -153,6 +153,13 @@ class Config {
         return IniRead(this.IniFile, "Main", key, defaultVal)
     }
 
+    ; 启动早期（已提交快照建立前）单例提示所需的语言预读
+    static ReadStartupLanguage() {
+        if this.IniFile = ""
+            this.InitPath()
+        return IniRead(this.IniFile, "Main", "Language", this._DefaultImportant["Language"])
+    }
+
     ; 内部：解析 Frame 值
     static _ResolveFrame(frame155, frameIndex) {
         if (frame155 != "")
