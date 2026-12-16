@@ -179,8 +179,10 @@ PR表现为：
 │   ├── i18n/glossary.md          # 游戏术语官方译法
 │   └── win_docs/                 # Windows API 文档
 ├── tools/                        # Python 静态门禁检查
+│   ├── config_read_check.py      # 旧配置读取入口静态边界检查
 │   ├── event_contract_check.py   # 事件契约检查
 │   ├── i18n_check.py             # i18n 文案与资源检查
+│   ├── test_config_read_check.py # 旧配置读取入口边界规则自测
 │   └── layer_check.py            # 四层依赖与 include 顺序检查
 ├── test/                         # 手工测试清单
 │   ├── template/test_template.md # 测试清单模板
@@ -368,6 +370,7 @@ git checkout -b feat/your-feature-name
 
 ```powershell
 python -X utf8 tools/layer_check.py --baseline KNOWN_VIOLATIONS
+python -X utf8 tools/config_read_check.py
 python -X utf8 tools/event_contract_check.py
 python -X utf8 tools/i18n_check.py
 ```
