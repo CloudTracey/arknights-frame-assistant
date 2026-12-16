@@ -77,8 +77,10 @@ class Theme {
 
     ; 仅在初始化、成功持久化或取消时调用；按键重置不结束主题预览
     static Confirm(mode) {
-        this.Init()
         normalized := this.Normalize(mode)
+        if !this._Ready
+            this.SavedMode := normalized
+        this.Init()
         if (this.SavedMode != normalized || this.PreviewMode != "")
             Logger.Info("Theme", "确认/恢复：saved=" this.SavedMode ", preview=" this.PreviewMode " -> " normalized)
         this.SavedMode := normalized
