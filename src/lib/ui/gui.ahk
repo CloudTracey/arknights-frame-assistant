@@ -1253,6 +1253,7 @@ class GuiManager {
         EventBus.Subscribe("SettingsCancelled", (*) => this._OnSettingsCancelled())
         EventBus.Subscribe("SettingsReset", (*) => this._OnSettingsReset())
         EventBus.Subscribe("SettingsChanged", (data) => this._OnSettingsChanged(data))
+        EventBus.Subscribe("AutoBeginToggleCompleted", (data) => this._OnAutoBeginToggleCompleted(data))
         EventBus.Subscribe("GamePathDetected", (data) => this._OnGamePathDetected(data))
         EventBus.Subscribe("SettingsViewRefreshRequested", (data) => this._OnSettingsViewRefreshRequested(data))
         EventBus.Subscribe("ConsoleOpened", (*) => this._OnConsoleOpened())
@@ -1419,6 +1420,22 @@ class GuiManager {
         }
     }
 
+    ; 自动开局开关切换完成后由界面显示托盘反馈
+    static _OnAutoBeginToggleCompleted(data) {
+        if (!data.success)
+            return
+        isSpeed := (data.key = "AutoBeginSpeed")
+        messageKey := ""
+        if (data.value = "1")
+            messageKey := isSpeed ? "已开启开局自动二倍速" : "已开启开局自动暂停"
+        else
+            messageKey := isSpeed ? "已关闭开局自动二倍速" : "已关闭开局自动暂停"
+        HideTrayTip()
+        SetTimer HideTrayTip, 0
+        ShowTrayTip(I18n.T(messageKey), "AFA", "Mute")
+        SetTimer HideTrayTip, -3000
+    }
+
     ; 内部：外部单键写入同步字段后，按控件与初始快照重新判断脏状态
     static _ReevaluateModifiedState() {
         if (this._AllControlsMatchSnapshot())
@@ -1516,7 +1533,7 @@ class GuiManager {
 
     ; 处理游戏路径检测到事件：仅在 GamePath 为空时填充，避免覆盖用户已有默认启动路径
     static _OnGamePathDetected(data) {
-        if (Config.GetImportant("GamePath") = "") {
+        if (data.path != "" && Config.GetImportant("GamePath") = "") {
             this.SetControlValue("GamePath", data.path)
             this.TrackChange("GamePath")
         }
