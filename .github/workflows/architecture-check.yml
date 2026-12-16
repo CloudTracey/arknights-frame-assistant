@@ -19,6 +19,23 @@ jobs:
       - name: Run layer check with baseline
         run: python3 tools/layer_check.py --baseline KNOWN_VIOLATIONS
 
+  config-read-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Run config read boundary unit tests
+        run: python3 tools/test_config_read_check.py
+
+      - name: Run config read boundary check
+        run: python3 tools/config_read_check.py
+
   event-contract-check:
     runs-on: ubuntu-latest
     steps:
