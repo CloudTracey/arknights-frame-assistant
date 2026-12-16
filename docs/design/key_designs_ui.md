@@ -36,23 +36,23 @@
 
 ## 脏状态与窗口重建
 
-`GuiManager` 维护 `_InitialValues` 快照和 `IsModified` 标志。`CaptureInitialSnapshot()` 在设置加载/保存/应用后保存所有控件当前值，`TrackChange(key)` 在控件变更时将当前值与快照对比，同时将新值同步写入 Config 内存（热键控件和 SwitchHotkey 已由 `KeyBinder.EndChange` 提前写入，`TrackChange` 负责其余控件）。
+`GuiManager` 持有窗口会话的 `_Draft`（`SettingsDraft`）、过渡期的 `_InitialValues` 快照和 `IsModified` 标志。窗口创建或从关闭态再次打开时由 `SettingsService.CreateDraft()` 从最新**已提交配置**派生草稿，`_CreateControls`、`_Update*FromDraft`、`_RefreshCustomHotkeyRows`、`_RefreshServerPathsText` 与冲突标红都只读这份草稿；`Hide()` 清空 `_Draft`，下次 `Show()` 重新派生。普通控件 `TrackChange(key)` 将帧率/主题/语言等显示值转换为配置值后写入草稿的 `SetImportant`/`SetCustom`，再与 `_InitialValues` 比较决定脏状态；热键与 SwitchHotkey 由 `KeyBinder.EndChange` 直接写草稿，自定义按键增删改与 `CustomKeyEditor` 也只写草稿。工单 11 将在此基础上删除 `_InitialValues` 镜像并改为真实差异判断。
 
-**语言切换会重建窗口**（`_OnSettingsSaved`/`_OnSettingsApplied` 的 `_LanguageChanged` 分支），该分支必须在 `Rebuild()` 之后同样执行 `SetIsModifiedFalse()` + `CaptureInitialSnapshot()`——否则保存成功后脏标志残留，重开窗口会误报"修改尚未保存或应用"并点亮保存/应用按钮。
+保存/应用按钮把 `this.GetDraft().Clone()` 交给设置协调边界作为候选；成功后 `GuiManager` 用 `SettingsSaved`/`SettingsApplied` 携带的已提交快照重建 `_Draft`（`SettingsDraft.FromCommitted()`）并刷新控件，规范化后的值成为新基线，保存成功后隐藏、应用成功后保留窗口；失败不发布成功事实，窗口继续保留原草稿与主题预览。**语言切换会重建窗口**（`_OnSettingsSaved`/`_OnSettingsApplied` 的 `_LanguageChanged` 分支），重建前先把草稿设为提交结果；该分支必须在 `Rebuild()` 之后同样执行 `SetIsModifiedFalse()` + `CaptureInitialSnapshot()`——否则保存成功后脏标志残留，重开窗口会误报"修改尚未保存或应用"并点亮保存/应用按钮。应用成功切语言重建后还需保留窗口可见。
 
 **重建期间到达的监控事件不得写旧控件**：`Rebuild()` 在销毁旧主窗口**之前**必须把 `ServerPathsText`/`RunningClientsText` 等单控件引用置空。`GameMonitor` 的 `ForegroundClientChanged`/`GameClientsChanged` 可能在 `Init()` 完成前插进来，此时字段仍指向已销毁的控件，写入会抛 `The control is destroyed.`（日志表现为 `[EventBus] 事件回调异常`）。置空后刷新函数按空值跳过；新建控件本就会按当前数据重新生成文本，不会丢内容。
 
-**`SettingsChanged` 下发的单键变更必须同步快照**：该事件一律由 `SettingsService.UpdatePersistedValue` 发布（写 INI → 更新内存 → 发事件），即"值已持久化"。若只写回控件而不把 `_InitialValues[key]` 前移到新值，快照会停在窗口打开时的旧值——用户随后**第一次**手动改回旧值恰好与快照相等，`TrackChange` 判为"未修改"，保存/应用不亮（第二次点击才被识别）。修法：`_OnSettingsChanged` = `_ApplySettingsChanged`（写回控件）+ `_SyncInitialValue(key)`（快照对齐）+ `_ReevaluateModifiedState()`（按控件与初始快照的真实比较重算脏状态）。典型触发者：快捷键切换 `AutoBeginPause`/`AutoBeginSpeed`、自动识别游戏路径写 `GamePath`。自动开局开关切换完成后，`GuiManager` 订阅 `AutoBeginToggleCompleted` 显示开启/关闭托盘提示；设置协调边界不再直接调用托盘或弹窗。`GamePathDetected.path` 为空时 `_OnGamePathDetected` 不写 `GamePath` 控件，避免失败的路径写入清空正在编辑的草稿。
+**`SettingsChanged` 下发的单键变更必须同步草稿与快照**：该事件一律由 `SettingsService.UpdatePersistedValue` 发布（写 INI → 替换已提交快照 → 发事件），即"值已持久化"。窗口有活动草稿时，`_OnSettingsChanged` 先把该键的新已提交值写进草稿的对应 `SetHotkey`/`SetCustom`/`SetImportant`，再 `_ApplySettingsChanged` 写回控件 + `_SyncInitialValue(key)` 对齐 `_InitialValues` + `_ReevaluateModifiedState()` 重算脏状态；窗口关闭（`_Draft` 为空）时忽略，下次打开从已提交配置派生。典型触发者：快捷键切换 `AutoBeginPause`/`AutoBeginSpeed`、自动识别游戏路径写 `GamePath`。自动开局开关切换完成后，`GuiManager` 订阅 `AutoBeginToggleCompleted` 显示开启/关闭托盘提示；单键路径不弹窗。保存/应用/取消/重置的现有弹窗暂仍由协调边界调用，工单 12 再迁至界面层。`GamePathDetected.path` 为空时 `_OnGamePathDetected` 不写 `GamePath` 控件，避免失败的路径写入清空正在编辑的草稿；路径字段已有草稿时由后台路径更新覆盖的问题与真实差异脏状态一并在工单 11 处理。
 
 ## GUI 脏值对比
 
 `UpdateSaveButtonState()` 根据 `IsModified` 和 `HasHotkeyConflicts` 决定保存/应用按钮状态。`RefreshHotkeyConflicts()` 调用 `HotkeyConflictValidator` 进行增量字体标红（仅更新冲突状态变化的控件，使用 `_PrevConflictedControls` 做 diff）。
 
-`SwitchTab()` 保留内存修改及主题预览；显式取消由 `SettingsService.Cancel()` 重载配置。
+`SwitchTab()` 只从草稿刷新控件，保留草稿修改及主题预览；显式取消/关闭时 `SettingsService.Cancel()` 调用 `Theme.Confirm()` 清除预览并发布 `SettingsCancelled`，窗口用已提交配置刷新控件视图后隐藏并丢弃草稿，不重载工作副本、不刷新运行态。
 
-**自定义按键页**：行控件命名 `CustomHotkey{i}Key/Gear`（删除功能在编辑窗口内），`TrackChange` 对 `CustomHotkey*Key` 委托 `TrackCustomHotkeysChange`。
+**自定义按键页**：行控件命名 `CustomHotkey{i}Key/Gear`（删除功能在编辑窗口内），行数据与冲突检测投影只读窗口草稿，`TrackChange` 对 `CustomHotkey*Key` 委托 `TrackCustomHotkeysChange`。
 
-新增可修改控件时需在 `CaptureInitialSnapshot` 中添加对应 key，并在控件事件中调用 `TrackChange`。
+新增可修改控件时需在 `CaptureInitialSnapshot` 中添加对应 key、在草稿中提供对应字段，并在控件事件中调用 `TrackChange`；不要再访问 `Config` 旧工作副本。
 
 ## 主题生命周期与预览
 
