@@ -38,15 +38,15 @@
 
 ## Config 读写分离与工作副本
 
-`GetHotkey()`/`GetImportant()`/`GetCustom()` 返回内存工作副本（`_HotkeySettings`/`_ImportantSettings`/`_CustomSettings`），供 GUI 显示和冲突检测使用。`SetHotkey()`/`SetImportant()`/`SetCustom()` 仅写内存。
+`GetHotkey()`/`GetImportant()`/`GetCustom()` 返回内存工作副本（`_HotkeySettings`/`_ImportantSettings`/`_CustomSettings`），目前仅由设置窗口（显示、编辑草稿与冲突标红）和设置协调边界使用。`SetHotkey()`/`SetImportant()`/`SetCustom()` 仅写内存。
 
-**已提交配置**由 `SettingsService` 持有的 `CommittedSettings` 只读快照承载，包含热键、重要设置、自定义设置和自定义按键的深拷贝。`Initialize()` 在加载与迁移完成后建立初始快照；保存/应用成功后再按规范化后的值整体重建，校验或持久化失败不改动。单键写入只用 `WithValue()` 替换本次实际写入的键（`Frame`/`Frame155` 成对同步），按键重置成功后只用 `WithHotkeys()` 替换热键与切换键，未提交的窗口草稿不会进入快照。自动暂停与自动二倍速切换由 `SettingsService` 按快照当前值取反并持久化，不读取工作副本。快照只提供查询，更新方法返回新实例。热键、时序、游戏监控、关卡守卫、更新与公告、游戏启动与随游戏自启、游戏按键映射和帧率识别均以只读快照为唯一运行来源；具体包括热键注册、切换键、失焦悬停、自定义按键编译执行、帧率与点击/过帧延迟、`BackCeaseOperations`、自动退出、自动开局暂停、自动开局二倍速、`InLevelGuard`、更新源/渠道/自动检查开关、Token 使用与校验、忽略的更新/公告版本、游戏路径/启动开关以及首选区服。草稿写入不改变这些运行行为，成功保存/应用或单键写入后才按新值生效。
+**已提交配置**由 `SettingsService` 持有的 `CommittedSettings` 只读快照承载，包含热键、重要设置、自定义设置和自定义按键的深拷贝。`Initialize()` 在加载与迁移完成后建立初始快照；保存/应用成功后再按规范化后的值整体重建，校验或持久化失败不改动。单键写入只用 `WithValue()` 替换本次实际写入的键（`Frame`/`Frame155` 成对同步），按键重置成功后只用 `WithHotkeys()` 替换热键与切换键，未提交的窗口草稿不会进入快照。自动暂停与自动二倍速切换由 `SettingsService` 按快照当前值取反并持久化，不读取工作副本。快照只提供查询与只读拷贝（`GetHotkeys()`/`GetCustomSettings()` 返回克隆 Map），更新方法返回新实例。热键、时序、游戏监控、关卡守卫、更新与公告、游戏启动与随游戏自启、游戏按键映射和帧率识别均以只读快照为唯一运行来源；具体包括热键注册、切换键、失焦悬停、自定义按键编译执行、帧率与点击/过帧延迟、`BackCeaseOperations`、自动退出、自动开局暂停、自动开局二倍速、`InLevelGuard`、更新源/渠道/自动检查开关、Token 使用与校验、忽略的更新/公告版本、游戏路径/启动开关以及首选区服。主题初始模式、初始语言与调试控制台、启动时的 Token 日志脱敏/自启提示/热键冲突检查、诊断导出也读取同一快照。草稿写入不改变这些运行行为，成功保存/应用或单键写入后才按新值生效。
 
 `LoadFromIni()` 一次性从 INI 重载全部三组设置，用于显式丢弃内存中的未保存修改（取消设置时）。
 
-上述已迁移运行路径不得读取 `Config` 工作副本或直接读 INI，只能查询 `SettingsService.GetCommitted()` 返回的已提交快照。热键注册、切换键、失焦悬停、自定义按键编译执行、帧率/点击/过帧延迟、自动退出、自动开局暂停/二倍速、关卡守卫开关、更新相关模块、游戏启动/路径识别/随游戏自启、游戏按键映射和帧率识别的区服选择均按此读取。`Read*FromIni()` 是配置存储的读取接口；`LoadFromIni()` 用于取消时丢弃工作副本草稿，不改变已提交快照。
+普通运行域不得读取 `Config` 工作副本或直接读 INI，只能查询 `SettingsService.GetCommitted()` 返回的已提交快照。热键注册、切换键、失焦悬停、自定义按键编译执行、帧率/点击/过帧延迟、自动退出、自动开局暂停/二倍速、关卡守卫开关、更新相关模块、游戏启动/路径识别/随游戏自启、游戏按键映射、帧率识别的区服选择、主题初始状态、调试控制台、启动收尾检查与诊断导出均按此读取。`Theme.Init()` 不再自行读配置，初始 `SavedMode` 由 `SettingsService.Initialize()` 在快照建立后传入 `Theme.Confirm()`；启动早期单例冲突提示早于快照，只经配置存储的 `Config.ReadStartupLanguage()` 预读语言。`LoadFromIni()` 仅由设置协调边界用于取消时丢弃工作副本草稿，不改变已提交快照。
 
-`Config.NormalizeCustomHotkeys(entries)` 是自定义按键类型/功能宽容校验与 `Index` 生成的唯一内存入口；`ReadCustomHotkeys()` 与建立已提交快照共用它，快照保存的是已校验拷贝，运行时不再重读 `CustomHotkeys.json`。
+`Config.NormalizeCustomHotkeys(entries)` 是自定义按键类型/功能宽容校验与 `Index` 生成的唯一内存入口；建立已提交快照时经它生成已校验拷贝，运行时不再重读 `CustomHotkeys.json`。`tools/config_read_check.py` 阻止普通运行域调用 `Config` 的受限读取入口（`Get*`/`All*`/`Read*FromIni`/`LoadFromIni` 以及仅供启动预读的 `ReadStartupLanguage` 等）或直接调用 `IniRead`；仅 `main.ahk` 的 `ReadStartupLanguage` 启动预读、配置存储自身与迁移白名单（设置窗口的 `gui.ahk`/`custom_key_editor.ahk`/`key_bind.ahk` 与设置协调边界 `settings_service.ahk`）豁免。检查按不区分大小写的 `.ahk` 扩展名枚举源码，无法按 UTF-8 解码的文件直接判失败；白名单随后续票收紧直至清零。
 
 `AllHotkeys`/`AllImportant`/`AllCustom` 三个属性直接返回内存 Map 的引用，供遍历使用——注意 `AllHotkeys` 的值是"真实键值"（`RealNewkeyFormat`），而 GUI 显示的是 `VirtualNewkeyFormat` 后的可读值。
 

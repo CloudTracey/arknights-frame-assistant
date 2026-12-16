@@ -72,7 +72,7 @@
 
 `base/theme.ahk` 的 `Theme` 类是配色与窗口资源的唯一 owner：
 
-- `Init()` 读取 `ThemeMode`；`Color(role)` 返回语义色（如 `cError`/`cText`）。
+- `Init()` 只初始化主题状态与消息回调，不读取配置；初始 `SavedMode` 由 `SettingsService.Initialize()` 在已提交快照建立后经 `Theme.Confirm()` 注入。`Color(role)` 返回语义色（如 `cError`/`cText`）。
 - `Resolve(saved, preview, appsUseLightTheme, highContrast)` 决定实际模式（预览优先于已保存、高对比度优先）；`Normalize()` 是 `Constants.NormalizeThemeMode` 的薄封装。
 - 控件经 `Theme.Add(gui, kind, options)` / `Theme.SetFont` 登记；窗口经 `Theme.Attach(gui)` 登记、`Theme.Destroy(gui)` 注销。
 - `Preview(mode)` 只更新显示，`Confirm(mode)` 同步已保存模式。

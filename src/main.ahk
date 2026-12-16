@@ -122,7 +122,7 @@ class App {
                 OutputDebug("[AFA] 单例冲突：--game-autostart 触发时已有实例在运行，静默退出")
                 ExitApp
             }
-            I18n.Init(Config.ReadImportantFromIni("Language"))
+            I18n.Init(Config.ReadStartupLanguage())
             MessageBox.Info(I18n.T("已有一个AFA实例正在运行，请关闭旧实例再尝试启动新实例"), I18n.T("AFA已在运行"))
             ExitApp
         }
@@ -168,7 +168,8 @@ class App {
         ; ---- 加载设置 ----
         StartupMark("设置加载")
         SettingsService.Initialize()
-        Logger.RegisterSecret(Config.GetImportant("GitHubToken"))
+        committed := SettingsService.GetCommitted()
+        Logger.RegisterSecret(committed.GetImportant("GitHubToken"))
         Logger.RegisterSecret(A_ScriptFullPath)
         Logger.Info("Startup", "配置加载完成，版本=" Version.Get())
 
@@ -183,7 +184,7 @@ class App {
         if (!autoStartResult.success) {
             autoStartResult.degraded := true
             Logger.Error("GameAutoStart", "启动时校准失败：" autoStartResult.message)
-            if (!AppContext.GetStartedByGameAutoStart() && Config.GetImportant("AutoStartWithGame") = "1")
+            if (!AppContext.GetStartedByGameAutoStart() && committed.GetImportant("AutoStartWithGame") = "1")
                 pendingAutoStartWarning := autoStartResult.message
         }
 
@@ -204,9 +205,9 @@ class App {
 
         StartupMark("热键冲突检查")
         startupHotkeyConflicts := HotkeyConflictValidator.FindAll(
-            Config.AllHotkeys,
-            Config.AllCustom,
-            Config.ReadCustomHotkeys()
+            committed.GetHotkeys(),
+            committed.GetCustomSettings(),
+            committed.GetCustomHotkeys()
         )
         if startupHotkeyConflicts.HasConflicts
             Logger.Warn("Hotkey", "启动时检测到 " startupHotkeyConflicts.Items.Length " 处热键冲突：同一按键绑定了多个动作，运行时只有一个动作生效；请在设置中检查")

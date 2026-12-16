@@ -34,8 +34,8 @@ class SettingsService {
         }
         Config.MigrateGamePaths()
         this._Committed := this._CaptureCommitted()
-        I18n.Init(Config.ReadImportantFromIni("Language"))
-        Theme.Confirm(Config.ReadImportantFromIni("ThemeMode"))
+        I18n.Init(this._Committed.GetImportant("Language"))
+        Theme.Confirm(this._Committed.GetImportant("ThemeMode"))
         this._RefreshRuntime()
     }
 
@@ -51,10 +51,10 @@ class SettingsService {
 
     ; 内部：刷新与配置相关的运行时缓存
     static _RefreshRuntime() {
-        Logger.SetConsoleEnabled(Config.ReadImportantFromIni("DebugEnabled") == "1")
+        Logger.SetConsoleEnabled(this._Committed.GetImportant("DebugEnabled") == "1")
         TimingService.Refresh()
         HotkeyService.SetHoverOperate(this._Committed.GetCustom("HoverOperate") == "1")
-        lang := Config.ReadImportantFromIni("Language")
+        lang := this._Committed.GetImportant("Language")
         if (lang = "auto")
             lang := I18n.DetectAutoLocale()
         I18n.SetLocale(lang)
@@ -141,7 +141,7 @@ class SettingsService {
     ; 取消设置修改
     static Cancel() {
         Config.LoadFromIni()
-        Theme.Confirm(Config.ReadImportantFromIni("ThemeMode"))
+        Theme.Confirm(this._Committed.GetImportant("ThemeMode"))
         this._RefreshRuntime()
         Logger.Info("Settings", "取消设置修改并恢复配置")
         EventBus.Publish("SettingsViewRefreshRequested")
@@ -179,7 +179,7 @@ class SettingsService {
                 Logger.Warn("Settings", isApply ? "设置应用中止" : "设置保存中止")
                 return
             }
-            Theme.Confirm(Config.ReadImportantFromIni("ThemeMode"))
+            Theme.Confirm(this._Committed.GetImportant("ThemeMode"))
             this._RefreshRuntime()
             this._ResetGameStateIfNeeded()
             if (isApply) {

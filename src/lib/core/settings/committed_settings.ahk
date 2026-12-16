@@ -26,6 +26,14 @@ class CommittedSettings {
         return this._Custom.Has(key) ? this._Custom[key] : ""
     }
 
+    GetHotkeys() {
+        return this._Hotkeys.Clone()
+    }
+
+    GetCustomSettings() {
+        return this._Custom.Clone()
+    }
+
     GetCustomHotkeys() {
         return CommittedSettings._CloneCustomHotkeys(this._CustomHotkeys)
     }

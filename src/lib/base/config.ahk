@@ -153,6 +153,12 @@ class Config {
         return IniRead(this.IniFile, "Main", key, defaultVal)
     }
 
+    static ReadStartupLanguage() {
+        if this.IniFile = ""
+            this.InitPath()
+        return IniRead(this.IniFile, "Main", "Language", this._DefaultImportant["Language"])
+    }
+
     ; 内部：解析 Frame 值
     static _ResolveFrame(frame155, frameIndex) {
         if (frame155 != "")
