@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import config_read_check
@@ -28,6 +29,7 @@ class ConfigReadCheckTests(unittest.TestCase):
             "Config.ReadCustomHotkeys()",
             "Config.LoadFromIni()",
             "Config.CustomHotkeyCount()",
+            "Config.ReadStartupLanguage()",
         ]
         for expression in expressions:
             with self.subTest(expression=expression):
@@ -115,6 +117,38 @@ class ConfigReadCheckTests(unittest.TestCase):
             ]
         )
         self.assertEqual(config_read_check.scan_source("main.ahk", source), [])
+        violations = config_read_check.scan_source(
+            "lib/core/example.ahk", "locale := Config.ReadStartupLanguage()\n"
+        )
+        self.assertEqual(violations, [(1, "ReadStartupLanguage")])
+
+    def test_flags_direct_ini_read(self) -> None:
+        violations = config_read_check.scan_source(
+            "lib/core/example.ahk", 'value := IniRead("Settings.ini", "Main", "Language", "")\n'
+        )
+        self.assertEqual(violations, [(1, "IniRead")])
+
+    def test_scan_directory_finds_uppercase_extensions_and_reports_decode_failure(self) -> None:
+        src = Path("virtual-src")
+        files = [src / "nested" / "Uppercase.AHK", src / "broken.ahk"]
+
+        def fake_read_text(self, encoding="utf-8", **kwargs):
+            if self.name == "broken.ahk":
+                raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+            return 'value := Config.GetImportant("x")\n'
+
+        with (
+            mock.patch.object(Path, "rglob", return_value=files),
+            mock.patch.object(Path, "is_file", return_value=True),
+            mock.patch.object(Path, "read_text", new=fake_read_text),
+        ):
+            violations = config_read_check.scan_directory(src)
+        self.assertTrue(
+            any("nested/Uppercase.AHK:1: Config.GetImportant" in item for item in violations)
+        )
+        self.assertTrue(
+            any("broken.ahk: 无法按 UTF-8 解码" in item for item in violations)
+        )
 
     def test_repository_has_no_unwhitelisted_legacy_reads(self) -> None:
         self.assertEqual(config_read_check.scan_directory(ROOT / "src"), [])

@@ -4,7 +4,8 @@
 
 运行时只能通过 SettingsService.GetCommitted() 查询已提交配置；配置存储
 src/lib/base/config.ahk 内部读取文件、以及迁移期间登记的白名单文件例外。
-普通源码出现 Config 的旧读取入口即失败。
+普通源码出现受限配置读取入口或直接调用 IniRead 即失败；main.ahk 的
+ReadStartupLanguage 启动预读除外。
 """
 
 from __future__ import annotations
@@ -42,12 +43,16 @@ LEGACY_READ_MEMBERS = frozenset(
         "CustomHotkeyCount",
     }
 )
-_LEGACY_READ_RE = re.compile(
+STARTUP_ONLY_READ_MEMBERS = frozenset({"ReadStartupLanguage"})
+_CONFIG_READ_RE = re.compile(
     r"\bConfig\s*\.\s*("
-    + "|".join(sorted(LEGACY_READ_MEMBERS, key=lambda name: (-len(name), name)))
+    + "|".join(
+        sorted(LEGACY_READ_MEMBERS | STARTUP_ONLY_READ_MEMBERS, key=lambda name: (-len(name), name))
+    )
     + r")\b",
     re.IGNORECASE,
 )
+_DIRECT_INI_READ_RE = re.compile(r"\bIniRead\s*\(", re.IGNORECASE)
 
 
 def _strip_comments_and_strings(text: str) -> list[str]:
@@ -101,24 +106,35 @@ def scan_source(rel_path: str, text: str) -> list[tuple[int, str]]:
 
     code = "\n".join(_strip_comments_and_strings(text))
     violations: list[tuple[int, str]] = []
-    for match in _LEGACY_READ_RE.finditer(code):
+    for match in _CONFIG_READ_RE.finditer(code):
+        member = match.group(1)
+        if (rel_path.casefold() == "main.ahk"
+            and member.casefold() == "readstartuplanguage"):
+            continue
         lineno = code.count("\n", 0, match.start()) + 1
-        violations.append((lineno, match.group(1)))
+        violations.append((lineno, member))
+    for match in _DIRECT_INI_READ_RE.finditer(code):
+        lineno = code.count("\n", 0, match.start()) + 1
+        violations.append((lineno, "IniRead"))
+    violations.sort()
     return violations
 
 
 def scan_directory(src: Path) -> list[str]:
     """扫描源码树，返回稳定排序的违规字符串。"""
     violations: list[str] = []
-    for path in sorted(src.rglob("*.ahk")):
+    for path in sorted(
+        path for path in src.rglob("*") if path.is_file() and path.suffix.casefold() == ".ahk"
+    ):
         rel_path = path.relative_to(src).as_posix()
         try:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
-            print(f"warning: skip non-UTF8 file {path.as_posix()}", file=sys.stderr)
+            violations.append(f"{rel_path}: 无法按 UTF-8 解码，无法确认配置读取边界")
             continue
         for lineno, member in scan_source(rel_path, text):
-            violations.append(f"{rel_path}:{lineno}: Config.{member}")
+            label = "IniRead" if member == "IniRead" else f"Config.{member}"
+            violations.append(f"{rel_path}:{lineno}: {label}")
     return violations
 
 
