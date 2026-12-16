@@ -61,6 +61,7 @@ class KeyBinder {
 
     ; 改绑按键
     static EndChange(Newkey) {
+        draft := GuiManager.GetDraft()
         virtualNewkey := KeyFormat.VirtualNewkeyFormat(Newkey)        ; 在GUI上显示的键值
         realNewkey := KeyFormat.RealNewkeyFormat(Newkey)              ; 触发热键的实际键值
         ; 若没有输入按键
@@ -82,11 +83,11 @@ class KeyBinder {
                 Logger.Info("KeyBind", "清除按键：" KeyBinder.ControlObj.Name)
                 KeyBinder.ControlObj.Value := ""
                 if(KeyBinder.ControlObj.Name == "SwitchHotkey")
-                    Config.SetCustom(KeyBinder.ControlObj.Name, "")
+                    draft.SetCustom(KeyBinder.ControlObj.Name, "")
                 else if RegExMatch(KeyBinder.ControlObj.Name, "^CustomHotkey(\d+)Key$", &cmKey)
-                    Config.SetCustomHotkeyField(Integer(cmKey[1]), "Key", "")
+                    draft.SetCustomHotkeyField(Integer(cmKey[1]), "Key", "")
                 else
-                    Config.SetHotkey(KeyBinder.ControlObj.Name, "")
+                    draft.SetHotkey(KeyBinder.ControlObj.Name, "")
                 KeyBinder.NotifyBindingChanged(KeyBinder.ControlObj.Name)
             }
             else if(pureNewkey == "LWin" OR pureNewkey == "RWin") {
@@ -96,11 +97,11 @@ class KeyBinder {
                 Logger.Info("KeyBind", "改键：" KeyBinder.ControlObj.Name " → " realNewkey)
                 KeyBinder.ControlObj.Value := virtualNewkey ; 让GUI显示人能读的东西
                 if(KeyBinder.ControlObj.Name == "SwitchHotkey")
-                    Config.SetCustom(KeyBinder.ControlObj.Name, realNewkey)
+                    draft.SetCustom(KeyBinder.ControlObj.Name, realNewkey)
                 else if RegExMatch(KeyBinder.ControlObj.Name, "^CustomHotkey(\d+)Key$", &cmKey)
-                    Config.SetCustomHotkeyField(Integer(cmKey[1]), "Key", realNewkey)
+                    draft.SetCustomHotkeyField(Integer(cmKey[1]), "Key", realNewkey)
                 else
-                    Config.SetHotkey(KeyBinder.ControlObj.Name, realNewkey) ; 把人不能读也不该读的东西丢给内存
+                    draft.SetHotkey(KeyBinder.ControlObj.Name, realNewkey) ; 把人不能读也不该读的东西丢给草稿
                 KeyBinder.NotifyBindingChanged(KeyBinder.ControlObj.Name)
             }
         }

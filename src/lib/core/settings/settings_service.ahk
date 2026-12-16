@@ -5,8 +5,8 @@ class SettingsService {
     static _Committed := ""
 
     static Init() {
-        EventBus.Subscribe("SettingsSaveRequested", (*) => this.Save(this._DraftFromWorkingCopy()))
-        EventBus.Subscribe("SettingsApplyRequested", (*) => this.Apply(this._DraftFromWorkingCopy()))
+        EventBus.Subscribe("SettingsSaveRequested", (data) => this.Save(data.draft))
+        EventBus.Subscribe("SettingsApplyRequested", (data) => this.Apply(data.draft))
         EventBus.Subscribe("SettingsCancelRequested", (*) => this.Cancel())
         EventBus.Subscribe("SettingsResetRequested", (*) => this.Reset())
     }
@@ -57,7 +57,7 @@ class SettingsService {
         )
     }
 
-    ; 内部：从旧配置工作副本复制候选草稿
+    ; 内部：启动加载时从旧配置工作副本建立初始候选
     static _DraftFromWorkingCopy() {
         hotkeys := Map()
         for key in Config.AllHotkeys
@@ -141,21 +141,18 @@ class SettingsService {
 
     ; 保存并关闭
     static Save(draft) {
-        this._SaveOrApply(draft, false)
+        return this._SaveOrApply(draft, false)
     }
 
     ; 应用设置
     static Apply(draft) {
-        this._SaveOrApply(draft, true)
+        return this._SaveOrApply(draft, true)
     }
 
     ; 取消设置修改
     static Cancel() {
-        Config.LoadFromIni()
         Theme.Confirm(this._Committed.GetImportant("ThemeMode"))
-        this._RefreshRuntime()
         Logger.Info("Settings", "取消设置修改并恢复配置")
-        EventBus.Publish("SettingsViewRefreshRequested")
         EventBus.Publish("SettingsCancelled")
     }
 
@@ -177,7 +174,6 @@ class SettingsService {
         }
         this._Committed := this._Committed.WithHotkeys(Config.AllHotkeys, Config.GetCustom("SwitchHotkey"))
         this._RefreshRuntime()
-        EventBus.Publish("SettingsViewRefreshRequested")
         EventBus.Publish("SettingsReset")
         Logger.Info("Settings", "已重置按键并保存默认设置")
     }
@@ -189,22 +185,24 @@ class SettingsService {
         try {
             if (!this._ValidateAndPersist(draft)) {
                 Logger.Warn("Settings", isApply ? "设置应用中止" : "设置保存中止")
-                return
+                return {success: false}
             }
             Theme.Confirm(this._Committed.GetImportant("ThemeMode"))
             this._RefreshRuntime()
             this._ResetGameStateIfNeeded()
+            result := {success: true, committed: this._Committed}
             if (isApply) {
-                EventBus.Publish("SettingsApplied")
                 saved := true
+                EventBus.Publish("SettingsApplied", result)
                 Logger.Info("Settings", "设置已应用")
                 MessageBox.Info(I18n.T("设置已应用！"), I18n.T("应用成功"))
             } else {
-                EventBus.Publish("SettingsSaved")
                 saved := true
+                EventBus.Publish("SettingsSaved", result)
                 Logger.Info("Settings", "设置已保存并关闭")
                 MessageBox.Info(I18n.T("设置已保存！后续可双击右下角托盘区图标或通过右键菜单打开设置"), I18n.T("保存成功"))
             }
+            return result
         } finally {
             if (!saved)
                 HotkeyService.RestoreAfterSaveFailure()
