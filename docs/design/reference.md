@@ -46,7 +46,7 @@
 | `SettingsSaved` / `SettingsApplied` / `SettingsCancelled` / `SettingsReset` | 设置事实 |
 | `SettingsChanged` | 单键设置已持久化并替换进已提交配置；已迁移的运行缓存据此按快照刷新 |
 | `SettingsSaveStarting` | 保存前通知 |
-| `SettingsToggleRequested` | 按已提交配置切换自动暂停或自动二倍速开关 |
+| `AutoBeginToggleCompleted` | 自动暂停或自动二倍速开关切换结果（`key`、`success`、`value`，界面层据此显示托盘反馈） |
 | `SettingsViewRefreshRequested` | 请求刷新设置视图 |
 
 ### 更新
@@ -60,7 +60,7 @@
 
 ### 更新公告
 
-`ChangelogShowRequested`、`ChangelogAvailable`、`ChangelogDismissRequested`。
+`ChangelogShowRequested`、`ChangelogAvailable`。关闭公告时的忽略版本写入由公告界面直接调用设置协调边界。
 
 ### 游戏客户端与路径
 
