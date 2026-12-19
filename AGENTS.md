@@ -63,7 +63,7 @@ This file provides guidance to AI coding agents (DeepSeek Harness / dsh, etc.) w
 | [`InjectedPressKeys` 抑制补发](docs/design/key_designs_hotkey.md#注入按下状态标记-gamekeysinjectedpresskeys) | 注入动作自管该键完整按下（down→up），`ActionUpForward` 见标记即抑制补发 up |
 | [按住型热键用 `HoldGuard` 收尾](docs/design/hold_guard.md#2-新模型按住去重状态机) | 动作入口靠 `HoldGuard.TryBegin` 去键盘自动重复（一个按住周期只执行一次），松开靠 `RegisterTail` 注册收尾回调；按住型动作还须兜住「按下与松开几乎同时到达、收尾回调来不及注册」——用 `HoldGuard.IsHolding()` 自检并取消，否则该状态永久驻留 |
 | [Up 变体的 `~` 须与 down 同形](docs/design/key_designs_hotkey.md#常规作战关卡守卫与按键透传) | `_RegisterOne` 给非拦截键注册 `~X`，其 `X Up` 也必须带 `~`：吞键型 Up 会让 AHK 连该键的 down 一起吞掉（防卡键规则），表现为该键在非游戏窗口彻底失灵且**零日志** |
-| [中断保护二选一](docs/design/key_designs_hotkey.md#线程抢占风险已修复) | 互斥语义不可混用：**只有过帧三件套用 `Critical`**（帧数精确性依赖完全不可中断）；需"防定时器抖动但放行其他热键"用 `Thread "NoTimers"` |
+| [中断保护二选一](docs/design/key_designs_hotkey.md#线程抢占风险已修复) | 热键动作的互斥语义不可混用：**只有过帧三件套用 `Critical`**（帧数精确性依赖完全不可中断）；需"防定时器抖动但放行其他热键"用 `Thread "NoTimers"`。单键写口的短 `Critical` 仅用于一次写入、快照与事件的串行化，进入时保存、退出时恢复原有状态 |
 | [勿恢复热键洪峰告警](docs/design/key_designs_hotkey.md#热键频率阈值) | `A_HotkeyInterval := 0` 是**永久关闭**该告警（不是调高上限），代价已接受——不得擅自恢复 |
 | [勿硬编码游戏窗口判定](docs/design/key_designs_hotkey.md#多区服与热路径预算) | 禁止在热键/监控路径直接写 `"ahk_exe Arknights.exe"`，宽松回退集中在 `GameTarget`；热键路径只允许 O(1) 查表 + 最多 2 次轻量 Win32 调用 |
 | [勿依赖 Map 枚举顺序](docs/design/key_designs_hotkey.md#map-枚举顺序陷阱) | AHK v2 Map 枚举是哈希序；涉及"谁优先命中"的遍历必须走 `ServerProfile.Order` 显式顺序（否则官服布局被误判为 B服，issue #329） |
