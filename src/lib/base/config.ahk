@@ -866,7 +866,8 @@ class Config {
         if (key = "ThemeMode")
             value := Constants.NormalizeThemeMode(value)
 
-        Critical "On"
+        wasCritical := A_IsCritical
+        Critical("On")
         try {
             entries := []
             if (key = "Frame") {
@@ -894,7 +895,7 @@ class Config {
             Logger.Error("Config", "单键配置写入失败：" e.Message)
             return {success: false, message: I18n.T("配置文件写入失败：{1}", e.Message)}
         } finally {
-            Critical "Off"
+            Critical(wasCritical)
         }
     }
 

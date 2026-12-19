@@ -191,7 +191,7 @@ AHK v2 用内置变量 `A_MaxHotkeysPerInterval`（默认 66 热键/2000ms）而
 
 ## FrameSkip 自定义延迟
 
-三档过帧延迟（16ms/33ms/166ms）可通过"自定义"分类中的"过帧档位1/2/3" Edit 控件自定义。延迟值存为 `FrameSkip*Delay` 自定义配置项，Action 函数每次从 `SettingsService.GetCommitted().GetCustom()` 读取（O(1) 内存查询，无文件读取）；设置窗口里未保存的延迟不生效，保存/应用后使用新提交值，取消保持原值。`GuiManager` 维护 `FrameSkipDelayKeys` 列表和 `FrameSkipLabels` Map，`_UpdateFrameSkipLabels()` 在保存/应用后动态更新"常规作战"标签页的过帧行文本。
+三档过帧延迟（16ms/33ms/166ms）可通过"自定义"分类中的"过帧档位1/2/3" Edit 控件自定义。延迟值存为 `FrameSkip*Delay` 自定义配置项，Action 函数每次从 `SettingsService.GetCommitted().GetCustom()` 读取（O(1) 内存查询，无文件读取）；设置窗口里未保存的延迟不生效，保存/应用后使用新提交值，取消保持原值。`GuiManager` 维护 `FrameSkipLabels` Map，`_UpdateHotkeyControlsFromDraft()` 调用的 `_UpdateFrameSkipLabels()` 在应用成功等用草稿回显控件时动态更新"常规作战"标签页的过帧行文本。
 
 ## FileInstall 嵌入资源
 

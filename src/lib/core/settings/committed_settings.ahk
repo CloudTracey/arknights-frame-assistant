@@ -42,6 +42,17 @@ class CommittedSettings {
         return CommittedSettings._CloneCustomHotkeys(this._CustomHotkeys)
     }
 
+    ; 按设置键查询已提交值（未知键返回空字符串）
+    GetValue(key) {
+        if this._Hotkeys.Has(key)
+            return this._Hotkeys[key]
+        if this._Custom.Has(key)
+            return this._Custom[key]
+        if this._Important.Has(key)
+            return this._Important[key]
+        return ""
+    }
+
     ; 仅替换本次已持久化的单个设置键
     WithValue(key, value) {
         next := this._Clone()

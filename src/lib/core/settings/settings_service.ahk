@@ -84,8 +84,19 @@ class SettingsService {
             LevelDetector.SyncGuardSetting()
     }
 
-    ; 单键配置变更入口：原子写入 INI → 更新 Config 工作副本 → 发布 SettingsChanged
+    ; 单键配置变更入口：在短临界区内完成读取旧值、写盘、更新快照与发布 SettingsChanged
     static UpdatePersistedValue(key, value) {
+        wasCritical := A_IsCritical
+        Critical("On")
+        try {
+            return this._UpdatePersistedValueCore(key, value)
+        } finally {
+            Critical(wasCritical)
+        }
+    }
+
+    ; 内部：串行执行一次单键写入及快照、事件同步
+    static _UpdatePersistedValueCore(key, value) {
         if (key != "Frame"
             && !Config.AllHotkeys.Has(key)
             && !Config.AllCustom.Has(key)
@@ -93,6 +104,7 @@ class SettingsService {
             return this._SingleValueNotWritten(key, "未知配置键：" key)
         }
 
+        previousValue := this._Committed.GetValue(key)
         persistResult := Config._PersistSingleValue(key, value)
         if (!persistResult.success)
             return this._SingleValueNotWritten(key, persistResult.message)
@@ -111,15 +123,21 @@ class SettingsService {
 
         if (key = "ThemeMode")
             Theme.Confirm(committedValue)
-        EventBus.Publish("SettingsChanged", {key: key, value: committedValue})
+        EventBus.Publish("SettingsChanged", {key: key, value: committedValue, previousValue: previousValue})
         return this._SingleValueResult(key, committedValue, true, true, "committed", "")
     }
 
     ; 按当前已提交值取反自动开局开关，不读取调用方基准或窗口草稿
     static ToggleAutoBeginSetting(key) {
-        currentValue := this._Committed.GetImportant(key)
-        newValue := (currentValue = "1") ? "0" : "1"
-        return this.UpdatePersistedValue(key, newValue)
+        wasCritical := A_IsCritical
+        Critical("On")
+        try {
+            currentValue := this._Committed.GetImportant(key)
+            newValue := (currentValue = "1") ? "0" : "1"
+            return this._UpdatePersistedValueCore(key, newValue)
+        } finally {
+            Critical(wasCritical)
+        }
     }
 
     ; 单键写入结果：success/committed 表示已落盘并替换快照；failedDomains 留给后续运行域投影结果
