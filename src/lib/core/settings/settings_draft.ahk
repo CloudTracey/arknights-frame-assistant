@@ -62,6 +62,22 @@ class SettingsDraft {
         return SettingsDraft._CloneCustomHotkeys(this._CustomHotkeys)
     }
 
+    ; 草稿与已提交配置是否存在真实差异
+    HasUnsavedChanges(committed) {
+        if !SettingsDraft._MapsEqual(this._Hotkeys, committed.GetHotkeys())
+            return true
+        if !SettingsDraft._MapsEqual(this._Important, committed.GetImportantSettings())
+            return true
+        if !SettingsDraft._MapsEqual(this._Custom, committed.GetCustomSettings())
+            return true
+        return !SettingsDraft._CustomHotkeysEqual(this._CustomHotkeys, committed.GetCustomHotkeys())
+    }
+
+    ; 存储值与控件值的比较：统一转字符串并区分大小写
+    static ValuesEqual(a, b) {
+        return StrCompare(String(a), String(b), true) = 0
+    }
+
     AllHotkeys => this._Hotkeys
 
     AllImportant => this._Important
@@ -78,8 +94,10 @@ class SettingsDraft {
         if (key = "ThemeMode")
             value := Constants.NormalizeThemeMode(value)
         this._Important[key] := value
-        if (key = "Frame")
+        if (key = "Frame" || key = "Frame155") {
+            this._Important["Frame"] := value
             this._Important["Frame155"] := value
+        }
     }
 
     SetCustom(key, value) {
@@ -121,5 +139,29 @@ class SettingsDraft {
         for entry in entries
             result.Push(entry.Clone())
         return result
+    }
+
+    static _MapsEqual(a, b) {
+        if a.Count != b.Count
+            return false
+        for key, value in a {
+            if !b.Has(key) || !SettingsDraft.ValuesEqual(value, b[key])
+                return false
+        }
+        return true
+    }
+
+    static _CustomHotkeysEqual(a, b) {
+        if a.Length != b.Length
+            return false
+        loop a.Length {
+            if !SettingsDraft.ValuesEqual(a[A_Index].Key, b[A_Index].Key)
+                || !SettingsDraft.ValuesEqual(a[A_Index].Name, b[A_Index].Name)
+                || !SettingsDraft.ValuesEqual(a[A_Index].Func, b[A_Index].Func)
+                || !SettingsDraft.ValuesEqual(a[A_Index].Arg, b[A_Index].Arg)
+                || !SettingsDraft.ValuesEqual(a[A_Index].Type, b[A_Index].Type)
+                return false
+        }
+        return true
     }
 }

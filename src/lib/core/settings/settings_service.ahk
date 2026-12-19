@@ -93,6 +93,7 @@ class SettingsService {
             return this._SingleValueNotWritten(key, "未知配置键：" key)
         }
 
+        previousValue := this._Committed.GetValue(key)
         persistResult := Config._PersistSingleValue(key, value)
         if (!persistResult.success)
             return this._SingleValueNotWritten(key, persistResult.message)
@@ -111,7 +112,7 @@ class SettingsService {
 
         if (key = "ThemeMode")
             Theme.Confirm(committedValue)
-        EventBus.Publish("SettingsChanged", {key: key, value: committedValue})
+        EventBus.Publish("SettingsChanged", {key: key, value: committedValue, previousValue: previousValue})
         return this._SingleValueResult(key, committedValue, true, true, "committed", "")
     }
 
