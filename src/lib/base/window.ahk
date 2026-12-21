@@ -1,6 +1,6 @@
 ; == 窗口工具 ==
 
-; 获取游戏窗口 Client 区域尺寸（窗口不存在返回 false）
+; 获取游戏窗口 Client 区域尺寸
 SafeWinGetClientPos(&ww, &wh) {
     try {
         WinGetClientPos ,, &ww, &wh, GameTarget.WinTitle()
@@ -10,31 +10,53 @@ SafeWinGetClientPos(&ww, &wh) {
     }
 }
 
-; 安全像素搜索（GDI 失败按未命中处理，不打断调用方定时器）
+; 安全像素搜索
 SafePixelSearch(&FoundX, &FoundY, LX, UY, RX, DY, ColorID, Variation := 0) {
-    if _SearchRectOffScreen(LX, UY, RX, DY) {
+    if !_GetGameClientOrigin(&ox, &oy) {
         FoundX := "", FoundY := ""
-        _LogSearchError("PixelSearch", "搜索区域完全在可见桌面之外")
         return false
     }
+    LX += ox, RX += ox, UY += oy, DY += oy
+    prevMode := CoordMode("Pixel", "Screen")
     try {
-        return PixelSearch(&FoundX, &FoundY, LX, UY, RX, DY, ColorID, Variation)
+        if _SearchRectOffScreen(LX, UY, RX, DY) {
+            FoundX := "", FoundY := ""
+            _LogSearchError("PixelSearch", "搜索区域完全在可见桌面之外")
+            return false
+        }
+        if PixelSearch(&FoundX, &FoundY, LX, UY, RX, DY, ColorID, Variation) {
+            FoundX -= ox, FoundY -= oy
+            return true
+        }
+        return false
     } catch OSError as e {
         FoundX := "", FoundY := ""
         _LogSearchError("PixelSearch", e.Message, e.Number)
         return false
+    } finally {
+        CoordMode("Pixel", prevMode)
     }
 }
 
-; 安全图像搜索；选项（容差/缩放）前缀拼在 ImageFile 内（如 "*90 " path）
+; 安全图像搜索
 SafeImageSearch(&FoundX, &FoundY, LX, UY, RX, DY, ImageFile) {
-    if _SearchRectOffScreen(LX, UY, RX, DY) {
+    if !_GetGameClientOrigin(&ox, &oy) {
         FoundX := "", FoundY := ""
-        _LogSearchError("ImageSearch", "搜索区域完全在可见桌面之外")
         return false
     }
+    LX += ox, RX += ox, UY += oy, DY += oy
+    prevMode := CoordMode("Pixel", "Screen")
     try {
-        return ImageSearch(&FoundX, &FoundY, LX, UY, RX, DY, ImageFile)
+        if _SearchRectOffScreen(LX, UY, RX, DY) {
+            FoundX := "", FoundY := ""
+            _LogSearchError("ImageSearch", "搜索区域完全在可见桌面之外")
+            return false
+        }
+        if ImageSearch(&FoundX, &FoundY, LX, UY, RX, DY, ImageFile) {
+            FoundX -= ox, FoundY -= oy
+            return true
+        }
+        return false
     } catch OSError as e {
         FoundX := "", FoundY := ""
         _LogSearchError("ImageSearch", e.Message, e.Number)
@@ -43,40 +65,37 @@ SafeImageSearch(&FoundX, &FoundY, LX, UY, RX, DY, ImageFile) {
         FoundX := "", FoundY := ""
         _LogSearchError("ImageSearch", e.Message)
         return false
+    } finally {
+        CoordMode("Pixel", prevMode)
     }
 }
 
-; 判断搜索矩形是否完全在虚拟屏幕之外（不确定时返回 false，交 PixelSearch 自身兜底）
+; 获取游戏窗口客户区左上角的屏幕坐标
+_GetGameClientOrigin(&ox, &oy) {
+    try {
+        WinGetClientPos &ox, &oy,,, GameTarget.WinTitle()
+        return true
+    } catch TargetError {
+        return false
+    }
+}
+
+; 判断屏幕坐标的搜索矩形是否完全在虚拟屏幕之外
 _SearchRectOffScreen(FX1, FY1, FX2, FY2) {
     try {
         x1 := Min(FX1, FX2), x2 := Max(FX1, FX2)
         y1 := Min(FY1, FY2), y2 := Max(FY1, FY2)
-        ox := 0, oy := 0
-        if (A_CoordModePixel != "Screen") {
-            fg := DllCall("GetForegroundWindow", "Ptr")
-            if (fg && !DllCall("IsIconic", "Ptr", fg)) {
-                if (A_CoordModePixel = "Window") {
-                    WinGetPos &wx, &wy,,, "ahk_id " fg
-                } else { ; Client
-                    WinGetClientPos &wx, &wy,,, "ahk_id " fg
-                }
-                ox := wx, oy := wy
-            }
-        }
-        x1 += ox, x2 += ox, y1 += oy, y2 += oy
         vx := DllCall("GetSystemMetrics", "Int", 76)  ; SM_XVIRTUALSCREEN
         vy := DllCall("GetSystemMetrics", "Int", 77)  ; SM_YVIRTUALSCREEN
         vr := vx + DllCall("GetSystemMetrics", "Int", 78)  ; SM_CXVIRTUALSCREEN
         vb := vy + DllCall("GetSystemMetrics", "Int", 79)  ; SM_CYVIRTUALSCREEN
         return (x2 < vx || x1 > vr || y2 < vy || y1 > vb)
-    } catch TargetError {
-        return false
     } catch OSError {
         return false
     }
 }
 
-; 搜索失败日志（60 秒节流）
+; 搜索失败日志
 _LogSearchError(kind, message, code := "") {
     static _NextWarnTick := 0
     if (A_TickCount < _NextWarnTick)
