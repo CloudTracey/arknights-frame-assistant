@@ -17,6 +17,7 @@ CONTEXT.md
 docs/adr
 docs/architecture
 docs/plan
+docs/ahk_docs
 
 # DSH 项目根：忽略本地运行状态，保留 skills 目录
 .dsh/*
