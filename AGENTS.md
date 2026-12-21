@@ -12,7 +12,7 @@ This file provides guidance to AI coding agents (DeepSeek Harness / dsh, etc.) w
 ## 构建与开发
 
 - **语言**: AutoHotkey v2　|　**编辑器**: VS Code + AHK++ 扩展　|　**入口文件**: `src/main.ahk`
-- **离线文档（优先于模型内置知识）**：AHK v2 官方文档在 `docs/ahk_docs/`（优先读 `docs/ahk_docs/lib/`），Windows API 文档在 `docs/win_docs/`。内置 AHK 知识可能过时或不完整。
+- **离线文档（优先于模型内置知识）**：AHK v2 官方文档在 `docs/ahk_docs/`（若没有请自行获取，优先读 `docs/ahk_docs/lib/`），Windows API 文档在 `docs/win_docs/`。内置 AHK 知识可能过时或不完整。
 - **不用 AHK 执行/编译 AFA**：默认不编译或启动 AFA；只有用户明确要求构建时才使用已验证的本地 AutoHotkey/Ahk2Exe 工具。GUI、提权、计划任务和真实游戏联动的验收由用户操作并反馈。
 - **验收分工**：运行时与 GUI 验收以手工测试为主，Python 静态门禁检查**不能**代替运行时验收。每次完成行为修改后，调用 `test-checklist` skill 生成测试清单并逐项引导用户验证；清单放 `test/` 目录，格式参考 `test/template/test_template.md`。
 - **改动前先跑静态门禁**（命令与适用场景见 [reference.md 工具表](docs/design/reference.md#静态检查工具)）：`layer_check.py`（跨模块引用/include 顺序）、`event_contract_check.py`（事件契约）、`i18n_check.py`（文案与语言资源）。
