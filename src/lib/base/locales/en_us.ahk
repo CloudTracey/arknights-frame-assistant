@@ -355,7 +355,7 @@ class LocaleEnUS {
         "确定", "OK",
         "是(&Y)", "Yes(&Y)",
         "GitHub Token 存储提示", "GitHub Token Storage Notice",
-        "检测到上次异常退出（可能被任务管理器强杀或系统直接关机），如非手动强杀则可能是意外崩溃。`n日志已自动完整记录，请用「生成日志压缩包」导出诊断包反馈给开发者。", "An abnormal exit was detected last time (possibly killed via Task Manager or a system shutdown). If it was not killed manually, it may have been an unexpected crash.`nLogs are recorded automatically, use 'Generate Log Archive' to export a diagnostics package for the developer.",
+        "检测到上次异常退出，如非手动强杀则可能是意外崩溃`n请用「生成日志压缩包」导出诊断包反馈给开发者", "An abnormal exit was detected last time. If it was not a manual force kill, it may have been an unexpected crash.`nUse 'Generate Log Archive' to export a diagnostics package and send feedback to the developer.",
         "确认", "Confirm",
         "错误", "Error",
         "警告", "Warning",
