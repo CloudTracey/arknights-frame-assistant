@@ -173,7 +173,8 @@ class App {
 
         if (Logger.PreviousAbnormalFile != "") {
             Logger.Info("Startup", "检测到上一会话异常退出，提示用户导出诊断包")
-            MessageBox.Info(I18n.T("检测到上次异常退出（可能被任务管理器强杀或系统直接关机），如非手动强杀则可能是意外崩溃。`n日志已自动完整记录，请用「生成日志压缩包」导出诊断包反馈给开发者。"), "AFA")
+            ShowTrayTip(I18n.T("检测到上次异常退出，如非手动强杀则可能是意外崩溃`n请用「生成日志压缩包」导出诊断包反馈给开发者"), "AFA", 2)
+            SetTimer HideTrayTip, -8000
         }
 
         StartupMark("随游戏自动启动校准")
@@ -217,11 +218,15 @@ class App {
 
         UpdateUI.Init()
 
-        if (IsSet(pendingAutoStartWarning))
+        if (IsSet(pendingAutoStartWarning)) {
+            SetTimer HideTrayTip, 0
             ShowTrayTip(pendingAutoStartWarning, I18n.T("随游戏自动启动校准失败"), 2)
+        }
 
-        if startupHotkeyConflicts.HasConflicts
+        if startupHotkeyConflicts.HasConflicts {
+            SetTimer HideTrayTip, 0
             ShowTrayTip(I18n.T("检测到热键冲突，请打开设置检查"), "AFA", 2)
+        }
 
         tokenStorageWarning := Config.GetTokenStorageWarning()
         if (tokenStorageWarning != "")
