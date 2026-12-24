@@ -189,6 +189,8 @@ class HotkeyService {
         failures := []
         if (this.HotkeyState)
             this.EnableByTab(this._ActiveTab, failures)
+        else
+            this.HotkeyOff(true, failures)
         this.SetSwitchKey(failures)
         if (failures.Length > 0)
             throw Error("部分热键未能生效：" failures[1])
@@ -380,14 +382,16 @@ class HotkeyService {
     ; 禁用热键
     static HotkeyOff(silent := false, failures := "", *) {
         HotIf(HotkeyContext)
-        for _ , hotkeyValue in HotkeyService.ActiveHotkeys {
-            try Hotkey(hotkeyValue, , "Off")
+        remaining := Map()
+        for hotkeyReg, _ in HotkeyService.ActiveHotkeys {
+            try Hotkey(hotkeyReg, , "Off")
             catch Error as e {
-                Logger.Error("Hotkey", "关闭热键失败：" hotkeyValue " - " e.Message)
-                this._CollectFailure(failures, hotkeyValue "：" e.Message)
+                Logger.Error("Hotkey", "关闭热键失败：" hotkeyReg " - " e.Message)
+                this._CollectFailure(failures, hotkeyReg "：" e.Message)
+                remaining[hotkeyReg] := hotkeyReg
             }
         }
-        HotkeyService.ActiveHotkeys := Map()
+        HotkeyService.ActiveHotkeys := remaining
         HotkeyService.AdditionalSurfaceKeys := Map()
         KeyForward.DownHandled.Clear()
         KeyForward.SuppressUp.Clear()
