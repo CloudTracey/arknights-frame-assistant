@@ -40,10 +40,11 @@
 
 ### 设置
 
+保存、应用、取消、重置由 `GuiManager` 直接调用 `SettingsService` 并消费结构化结果；`SettingsSaveRequested` / `SettingsApplyRequested` / `SettingsCancelRequested` / `SettingsResetRequested` 命令事件与 `SettingsCancelled` 事件已移除。
+
 | 事件 | 说明 |
 |------|------|
-| `SettingsSaveRequested` / `SettingsApplyRequested` / `SettingsCancelRequested` / `SettingsResetRequested` | 设置命令；保存/应用携带 `{draft: 窗口当前设置草稿的副本}` |
-| `SettingsSaved` / `SettingsApplied` / `SettingsCancelled` / `SettingsReset` | 设置事实；保存/应用携带 `{success: true, committed: 新已提交快照}` |
+| `SettingsSaved` / `SettingsApplied` / `SettingsReset` | 保留给只读观察者的设置事实；保存/应用携带 `{success: true, committed: 新已提交快照}`。设置窗口不订阅这些事件，直接处理命令结果 |
 | `SettingsChanged` | 单键设置已持久化并替换进已提交配置；payload 为 `{key, value, previousValue}`（`previousValue` 为写入前的已提交值）；已迁移的运行缓存据此按快照刷新，窗口据此同步草稿与控件并重算真实差异 |
 | `SettingsSaveStarting` | 保存前通知 |
 | `AutoBeginToggleCompleted` | 自动暂停或自动二倍速开关切换结果（`key`、`success`、`value`，界面层据此显示托盘反馈） |

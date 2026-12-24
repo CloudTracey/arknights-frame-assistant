@@ -1,6 +1,17 @@
 ; == 热键冲突验证器 ==
 
 class HotkeyConflictValidator {
+    ; 读取设置草稿并补齐自定义按键的行号后执行校验
+    static FindAllInDraft(draft) {
+        customHotkeys := []
+        for index, entry in draft.GetCustomHotkeys() {
+            projected := entry.Clone()
+            projected.Index := index
+            customHotkeys.Push(projected)
+        }
+        return this.FindAll(draft.GetHotkeys(), draft.GetCustomSettings(), customHotkeys)
+    }
+
     ; 检查按键设置并返回全部冲突
     ; 返回 {HasConflicts, Items, ByControl}
     static FindAll(hotkeys, customSettings, customHotkeys := "") {

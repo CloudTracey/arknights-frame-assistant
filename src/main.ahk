@@ -159,7 +159,6 @@ class App {
         HotkeyService.Init()
         TimingService.Init()
         VolumeController.Init()
-        SettingsService.Init()
         VersionChecker.Init()
         Updater.Init()
         ChangelogChecker.Init()

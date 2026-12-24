@@ -434,6 +434,7 @@ class Config {
         if changes.Length = 0
             return true
 
+        wasCritical := A_IsCritical
         Critical "On"
         try {
             this._WriteIniEntriesAtomic(this.IniFile, changes)
@@ -443,7 +444,7 @@ class Config {
             Logger.Warn("Config", "热键大小写规范化写入失败，运行时仍使用小写值：" e.Message)
             return false
         } finally {
-            Critical "Off"
+            Critical(wasCritical)
         }
     }
 
@@ -637,6 +638,7 @@ class Config {
 
         targetIniFile := this.IniFile
         tempIniFile := ""
+        wasCritical := A_IsCritical
         Critical "On"
         try {
             requestedToken := settingsMap.HasProp("GitHubToken") ? settingsMap.GitHubToken : ""
@@ -717,7 +719,7 @@ class Config {
             this.IniFile := targetIniFile
             if (tempIniFile != "" && FileExist(tempIniFile))
                 try FileDelete(tempIniFile)
-            Critical "Off"
+            Critical(wasCritical)
         }
     }
 
@@ -729,6 +731,7 @@ class Config {
         targetIniFile := this.IniFile
         tempIniFile := ""
         backupFile := ""
+        wasCritical := A_IsCritical
         Critical "On"
         try {
             hotkeys := settings.GetHotkeys()
@@ -793,7 +796,7 @@ class Config {
             this.IniFile := targetIniFile
             if (tempIniFile != "" && FileExist(tempIniFile))
                 try FileDelete(tempIniFile)
-            Critical "Off"
+            Critical(wasCritical)
         }
     }
 
@@ -917,6 +920,7 @@ class Config {
 
         targetIniFile := this.IniFile
         tempIniFile := ""
+        wasCritical := A_IsCritical
         Critical "On"
         try {
             tempIniFile := targetIniFile ".tmp-" A_TickCount "-" Random(1000, 9999)
@@ -947,7 +951,7 @@ class Config {
             this.IniFile := targetIniFile
             if (tempIniFile != "" && FileExist(tempIniFile))
                 try FileDelete(tempIniFile)
-            Critical "Off"
+            Critical(wasCritical)
         }
     }
 
