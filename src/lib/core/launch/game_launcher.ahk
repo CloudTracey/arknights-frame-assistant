@@ -76,7 +76,7 @@ class GameLauncher {
     ; 持久化识别到的游戏路径，返回已提交值；未写入时返回空字符串
     static _PersistDetectedGamePath(key, path, description) {
         result := SettingsService.UpdatePersistedValue(key, path)
-        if (!result.success) {
+        if (!result.committed) {
             Logger.Warn("GameLauncher", "保存识别到的游戏路径失败（" key "）：" result.message)
             return ""
         }
@@ -115,7 +115,7 @@ class GameLauncher {
                 continue
             label := entry.name != "" ? entry.name " " : ""
             result := SettingsService.UpdatePersistedValue(entry.key, "")
-            if (!result.success) {
+            if (!result.committed) {
                 Logger.Warn("GameLauncher", "清除无效游戏路径失败（" entry.key "）：" result.message)
                 continue
             }

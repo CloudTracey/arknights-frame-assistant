@@ -276,6 +276,13 @@ class LocaleEnUS {
     )
     ; 超过 AHK 单条静态声明约 19KB 上限，新增键拆分到 Data2（I18n 会按 Data → Data2 顺序查找）
     static Data2 := Map(
+        "帧操时序", "Frame timing",
+        "热键绑定", "Hotkey bindings",
+        "游戏运行记录", "Game run record",
+        "设置窗口", "Settings window",
+        "设置已保存，但部分功能未生效", "Settings saved, but some features did not take effect",
+        "设置已应用，但部分功能未生效", "Settings applied, but some features did not take effect",
+        "配置文件与已提交配置已更新，但以下功能未能刷新：`n{1}`n`n请重试保存或应用，或重启 AFA。", "The config file and committed settings were updated, but these features could not refresh:`n{1}`n`nTry saving or applying again, or restart AFA.",
         "无法读取当前用户账户名，错误码：{1}", "Could not read the current user account name; error code: {1}",
         "进程创建审核已启用。", "Process creation audit has been enabled.",
         "无法解析 Windows 进程创建审核标识", "Could not parse the Windows process creation audit identifier",

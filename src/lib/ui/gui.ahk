@@ -1226,6 +1226,7 @@ class GuiManager {
         EventBus.Subscribe("HotkeyGroupChanged", (data) => this._OnHotkeyGroupChanged(data))
         EventBus.Subscribe("SwitchKeyChanged", (data) => this._OnSwitchKeyChanged(data))
         EventBus.Subscribe("SettingsChanged", (data) => this._OnSettingsChanged(data))
+        EventBus.Subscribe("SettingsRuntimeApplyCompleted", (data) => this._OnSettingsRuntimeApplyCompleted(data))
         EventBus.Subscribe("AutoBeginToggleCompleted", (data) => this._OnAutoBeginToggleCompleted(data))
         EventBus.Subscribe("GamePathDetected", (data) => this._OnGamePathDetected(data))
         EventBus.Subscribe("ConsoleOpened", (*) => this._OnConsoleOpened())
@@ -1321,6 +1322,7 @@ class GuiManager {
 
     ; 直接提交草稿，并按结构化结果处理确认、提示与成功后的窗口状态
     static _SubmitSettings(isApply) {
+        localeBeforeSubmit := I18n.GetCurrent()
         result := isApply
             ? SettingsService.Apply(this.GetDraft())
             : SettingsService.Save(this.GetDraft())
@@ -1330,8 +1332,22 @@ class GuiManager {
             result := SettingsService.ResumeSubmission(result.pending, accepted)
         }
         this._ShowSettingsNotices(result.notices)
-        if (result.status = SettingsService.STATUS_COMMITTED) {
-            this._ApplyCommittedSettings(isApply)
+        if (SettingsService.IsCommittedStatus(result.status)) {
+            if (I18n.GetCurrent() != localeBeforeSubmit)
+                this._LanguageChanged := true
+            try {
+                this._ApplyCommittedSettings(isApply)
+            } catch Error as e {
+                result.failedDomains.Push({
+                    domain: "settings_window",
+                    label: I18n.T("设置窗口"),
+                    message: e.Message
+                })
+                result.status := SettingsService.STATUS_COMMITTED_WITH_FAILURES
+                result.success := false
+                result.completionNotice := SettingsService.BuildApplyFailureNotice(result.failedDomains, isApply)
+                Logger.Exception("Gui", e, "运行态应用配置失败：domain=settings_window")
+            }
             if IsObject(result.completionNotice)
                 this._ShowSettingsNotices([result.completionNotice])
         }
@@ -1391,7 +1407,7 @@ class GuiManager {
             return
         result := SettingsService.Reset()
         this._ShowSettingsNotices(result.notices)
-        if (result.success) {
+        if IsObject(result.committed) {
             draft := this.GetDraft()
             committed := result.committed
             for key, value in committed.GetHotkeys()
@@ -1402,6 +1418,8 @@ class GuiManager {
             this._RefreshCustomHotkeyRows()
             this._ReevaluateModifiedState()
         }
+        if IsObject(result.completionNotice)
+            this._ShowSettingsNotices([result.completionNotice])
         return result
     }
 
@@ -1418,6 +1436,12 @@ class GuiManager {
             Logger.Warn("Gui", "同步单键设置变更失败：" e.Message)
         }
         this._ReevaluateModifiedState()
+    }
+
+    ; 单键已提交但运行域应用配置失败时提示失败域
+    static _OnSettingsRuntimeApplyCompleted(data) {
+        if (data.failedDomains.Length > 0)
+            this._ShowSettingsNotices([SettingsService.BuildApplyFailureNotice(data.failedDomains, false)])
     }
 
     ; 单键写入前该路径字段是否已有未保存草稿

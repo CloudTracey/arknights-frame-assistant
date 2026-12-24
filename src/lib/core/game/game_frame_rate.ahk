@@ -7,6 +7,7 @@ class GameFrameRate {
     static _Initialized := false
     static _Refreshing := false
     static _LastSignature := ""
+    static LastRefreshError := ""
     static _CommonValueName := "common_setting_h2012961537"  ; 值名后缀可能随游戏版本变化，仅作首选与兜底
     static _CommonValuePrefix := "common_setting_"
 
@@ -18,8 +19,6 @@ class GameFrameRate {
 
         EventBus.Subscribe("ForegroundClientChanged", (*) => this.Refresh())
         EventBus.Subscribe("GameClientsChanged", (*) => this.Refresh())
-        EventBus.Subscribe("SettingsSaved", (*) => this.Refresh())
-        EventBus.Subscribe("SettingsApplied", (*) => this.Refresh())
         this.Refresh()
         SetTimer ObjBindMethod(GameFrameRate, "_OnPoll"), 10000
     }
@@ -33,10 +32,14 @@ class GameFrameRate {
         if (this._Refreshing)
             return
         this._Refreshing := true
+        this.LastRefreshError := ""
         try {
             try {
                 snapshot := this._Detect()
+                if (!snapshot.ok && !snapshot.expected)
+                    this.LastRefreshError := snapshot.reason
             } catch Error as e {
+                this.LastRefreshError := e.Message
                 Logger.Error("GameFrameRate", "帧率识别异常：" e.Message)
                 snapshot := this._Failed("识别异常：" e.Message)
             }

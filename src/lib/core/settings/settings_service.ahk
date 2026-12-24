@@ -21,6 +21,7 @@ class SettingsService {
     static STATUS_CONFIRMATION_REQUIRED := "confirmation_required"
     static STATUS_NOT_COMMITTED := "not_committed"
     static STATUS_COMMITTED := "committed"
+    static STATUS_COMMITTED_WITH_FAILURES := "committed_with_failures"
     static STATUS_RESET := "reset"
     static STATUS_CANCELLED := "cancelled"
     static STATUS_NOT_WRITTEN := "not_written"
@@ -37,6 +38,10 @@ class SettingsService {
     static PHASE_AUTO_START := "auto_start"
     static PHASE_AUTO_START_AUDIT := "auto_start_audit"
     static PHASE_COMMIT := "commit"
+    static _RuntimeApplyDomains := ["theme", "console", "language", "frame_rate", "timing",
+        "hover", "hotkeys", "level_guard", "game_state"]
+    static _StartupApplyDomains := ["theme", "console", "language", "timing", "hover", "level_guard"]
+    static _ResetApplyDomains := ["console", "language", "timing", "hover", "hotkeys", "level_guard"]
 
     ; 当前已提交配置的只读快照
     static GetCommitted() {
@@ -71,8 +76,7 @@ class SettingsService {
         Config.MigrateGamePaths()
         this._ReplaceCommitted(this._CaptureCommitted())
         I18n.Init(this._Committed.GetImportant("Language"))
-        Theme.Confirm(this._Committed.GetImportant("ThemeMode"))
-        this._RefreshRuntime()
+        this._ApplyRuntimeSettings(this._StartupApplyDomains)
     }
 
     ; 内部：从当前工作副本建立已提交配置快照
@@ -104,43 +108,147 @@ class SettingsService {
         return SettingsDraft(hotkeys, important, custom, Config.AllCustomHotkeys)
     }
 
-    ; 内部：刷新与配置相关的运行时缓存
-    static _RefreshRuntime() {
-        Logger.SetConsoleEnabled(this._Committed.GetImportant("DebugEnabled") == "1")
-        TimingService.Refresh()
-        HotkeyService.SetHoverOperate(this._Committed.GetCustom("HoverOperate") == "1")
-        lang := this._Committed.GetImportant("Language")
-        if (lang = "auto")
-            lang := I18n.DetectAutoLocale()
-        I18n.SetLocale(lang)
-        if IsSet(LevelDetector)
-            LevelDetector.SyncGuardSetting()
+    ; 显式执行各运行域应用配置，单个域失败不阻断其他域
+    static _ApplyRuntimeSettings(domains := "") {
+        if !IsObject(domains)
+            domains := this._RuntimeApplyDomains
+        failedDomains := []
+        for domain in domains {
+            try {
+                this._ApplyRuntimeDomain(domain)
+            } catch Error as e {
+                label := domain
+                try label := this._ApplyLabel(domain)
+                failedDomains.Push({
+                    domain: domain,
+                    label: label,
+                    message: e.Message
+                })
+                Logger.Exception("Settings", e, "运行态应用配置失败：domain=" domain)
+            }
+        }
+        return failedDomains
     }
 
-    ; 单键配置变更入口：在短临界区内完成读取旧值、写盘、更新快照与发布 SettingsChanged
+    static _ApplyRuntimeDomain(domain) {
+        switch domain {
+            case "theme":
+                Theme.Confirm(this._Committed.GetImportant("ThemeMode"))
+                if (StrLen(Theme.LastRefreshError) > 0)
+                    throw Error(Theme.LastRefreshError)
+            case "console":
+                enabled := this._Committed.GetImportant("DebugEnabled") = "1"
+                Logger.SetConsoleEnabled(enabled)
+                if (Logger.ConsoleEnabled != enabled)
+                    throw Error(enabled ? "调试日志控制台未能开启" : "调试日志控制台未能关闭")
+            case "language":
+                lang := this._Committed.GetImportant("Language")
+                if (lang = "auto")
+                    lang := I18n.DetectAutoLocale()
+                if !I18n.SetLocale(lang)
+                    throw Error("无法应用界面语言：" lang)
+            case "frame_rate":
+                GameFrameRate.Refresh()
+                if (StrLen(GameFrameRate.LastRefreshError) > 0)
+                    throw Error(GameFrameRate.LastRefreshError)
+            case "timing":
+                TimingService.Refresh()
+            case "hover":
+                HotkeyService.SetHoverOperate(this._Committed.GetCustom("HoverOperate") == "1")
+            case "hotkeys":
+                HotkeyService.RefreshFromCommitted()
+            case "level_guard":
+                if IsSet(LevelDetector)
+                    LevelDetector.SyncGuardSetting()
+            case "game_state":
+                this._ResetGameStateIfNeeded()
+            default:
+                throw Error("未知运行态应用配置域：" domain)
+        }
+    }
+
+    static _ApplyLabel(domain) {
+        switch domain {
+            case "theme": return I18n.T(Constants.ImportantNames["ThemeMode"])
+            case "console": return I18n.T(Constants.ImportantNames["DebugEnabled"])
+            case "language": return I18n.T(Constants.ImportantNames["Language"])
+            case "frame_rate": return I18n.T(Constants.ImportantNames["Frame155"])
+            case "timing": return I18n.T("帧操时序")
+            case "hover": return I18n.T(Constants.CustomNames["HoverOperate"])
+            case "hotkeys": return I18n.T("热键绑定")
+            case "level_guard": return I18n.T(Constants.ImportantNames["InLevelGuard"])
+            case "game_state": return I18n.T("游戏运行记录")
+            case "settings_window": return I18n.T("设置窗口")
+            default: return domain
+        }
+    }
+
+    ; 单键只应用与该键相关的运行域
+    static _SingleValueApplyDomains(key) {
+        domains := []
+        switch key {
+            case "ThemeMode":
+                domains.Push("theme")
+            case "DebugEnabled":
+                domains.Push("console")
+            case "Language":
+                domains.Push("language")
+            case "PreferredServer":
+                domains.Push("frame_rate")
+                domains.Push("timing")
+            case "Frame", "Frame155", "ClickDelay":
+                domains.Push("timing")
+            case "HoverOperate":
+                domains.Push("hover")
+            case "InLevelGuard":
+                domains.Push("level_guard")
+            case "AutoExit":
+                domains.Push("game_state")
+            default:
+                if (key = "SwitchHotkey" || Constants.KeyNames.Has(key))
+                    domains.Push("hotkeys")
+        }
+        return domains
+    }
+
+    ; 生成已提交但部分运行域未生效时的提示
+    static BuildApplyFailureNotice(failedDomains, isApply := false) {
+        details := ""
+        for failure in failedDomains {
+            details .= (StrLen(details) = 0 ? "" : "`n") failure.label
+        }
+        title := isApply
+            ? I18n.T("设置已应用，但部分功能未生效")
+            : I18n.T("设置已保存，但部分功能未生效")
+        return this._Notice(this.NOTICE_WARNING, title,
+            I18n.T("配置文件与已提交配置已更新，但以下功能未能刷新：`n{1}`n`n请重试保存或应用，或重启 AFA。", details))
+    }
+
+    ; 单键配置变更入口：短临界区内完成读取旧值、写盘与更新快照，随后显式执行运行态应用配置
     static UpdatePersistedValue(key, value) {
         wasCritical := A_IsCritical
         Critical("On")
         try {
-            return this._UpdatePersistedValueCore(key, value)
+            commit := this._CommitSingleValue(key, value)
         } finally {
             Critical(wasCritical)
         }
+        return this._CompleteSingleValue(key, commit)
     }
 
-    ; 内部：串行执行一次单键写入及快照、事件同步
-    static _UpdatePersistedValueCore(key, value) {
+    ; 内部：在临界区内串行执行单键写盘与快照替换
+    static _CommitSingleValue(key, value) {
         if (key != "Frame"
             && !Config.AllHotkeys.Has(key)
             && !Config.AllCustom.Has(key)
             && !Config.AllImportant.Has(key)) {
-            return this._SingleValueNotWritten(key, "未知配置键：" key)
+            return {success: false, message: "未知配置键：" key}
         }
 
         previousValue := this._Committed.GetValue(key)
         persistResult := Config._PersistSingleValue(key, value)
         if (!persistResult.success)
-            return this._SingleValueNotWritten(key, persistResult.message)
+            return {success: false, message: persistResult.message}
 
         committedValue := persistResult.value
         if (key = "Frame") {
@@ -153,11 +261,24 @@ class SettingsService {
             Config.SetImportant(key, committedValue)
         }
         this._ReplaceCommitted(this._Committed.WithValue(key, committedValue))
+        EventBus.Publish("SettingsChanged", {
+            key: key,
+            value: committedValue,
+            previousValue: previousValue
+        })
+        return {success: true, previousValue: previousValue, value: committedValue}
+    }
 
-        if (key = "ThemeMode")
-            Theme.Confirm(committedValue)
-        EventBus.Publish("SettingsChanged", {key: key, value: committedValue, previousValue: previousValue})
-        return this._SingleValueResult(key, committedValue, true, true, this.STATUS_COMMITTED, "")
+    ; 内部：提交后执行应用配置并通知界面显示失败域
+    static _CompleteSingleValue(key, commit) {
+        if (!commit.success)
+            return this._SingleValueNotWritten(key, commit.message)
+        failedDomains := this._ApplyRuntimeSettings(this._SingleValueApplyDomains(key))
+        fullyApplied := failedDomains.Length = 0
+        status := fullyApplied ? this.STATUS_COMMITTED : this.STATUS_COMMITTED_WITH_FAILURES
+        result := this._SingleValueResult(key, commit.value, fullyApplied, true, status, "", failedDomains)
+        EventBus.Publish("SettingsRuntimeApplyCompleted", {success: fullyApplied, failedDomains: failedDomains})
+        return result
     }
 
     ; 按当前已提交值取反自动开局开关，不读取调用方基准或窗口草稿
@@ -167,13 +288,14 @@ class SettingsService {
         try {
             currentValue := this._Committed.GetImportant(key)
             newValue := (currentValue = "1") ? "0" : "1"
-            return this._UpdatePersistedValueCore(key, newValue)
+            commit := this._CommitSingleValue(key, newValue)
         } finally {
             Critical(wasCritical)
         }
+        return this._CompleteSingleValue(key, commit)
     }
 
-    ; 单键写入结果：success/committed 表示已落盘并替换快照；failedDomains 留给后续运行域投影结果
+    ; 单键写入结果：committed 表示已落盘并替换快照；success 只表示已提交且全部应用配置生效
     static _SingleValueResult(key, value, success, committed, status, message, failedDomains := []) {
         return {
             success: success,
@@ -239,11 +361,13 @@ class SettingsService {
                 [this._Notice(this.NOTICE_ERROR, I18n.T("设置保存失败"), saveResult.message)])
         }
         this._ReplaceCommitted(this._Committed.WithHotkeys(Config.AllHotkeys, Config.GetCustom("SwitchHotkey")))
-        this._RefreshRuntime()
-        EventBus.Publish("SettingsReset")
+        failedDomains := this._ApplyRuntimeSettings(this._ResetApplyDomains)
         Logger.Info("Settings", "已重置按键并保存默认设置")
-        result := this._SubmissionResult(this.STATUS_RESET)
+        result := this._SubmissionResult(failedDomains.Length > 0 ? this.STATUS_COMMITTED_WITH_FAILURES : this.STATUS_RESET)
         result.committed := this._Committed
+        result.failedDomains := failedDomains
+        if (failedDomains.Length > 0)
+            result.completionNotice := this.BuildApplyFailureNotice(failedDomains, false)
         return result
     }
 
@@ -476,22 +600,22 @@ class SettingsService {
                 }
                 this._ReplaceCommitted(this._CreateCommitted(pending.draft))
                 Config.ReplaceWorkingCopy(pending.draft)
+                saved := true
             } finally {
                 Critical(wasCritical)
             }
-            Theme.Confirm(this._Committed.GetImportant("ThemeMode"))
-            this._RefreshRuntime()
-            this._ResetGameStateIfNeeded()
-            result := this._SubmissionResult(this.STATUS_COMMITTED, notices)
+            failedDomains := this._ApplyRuntimeSettings()
+            result := this._SubmissionResult(failedDomains.Length > 0
+                ? this.STATUS_COMMITTED_WITH_FAILURES
+                : this.STATUS_COMMITTED, notices)
             result.committed := this._Committed
-            if (pending.isApply) {
-                saved := true
-                EventBus.Publish("SettingsApplied", {success: true, committed: this._Committed})
+            result.failedDomains := failedDomains
+            if (failedDomains.Length > 0) {
+                result.completionNotice := this.BuildApplyFailureNotice(failedDomains, pending.isApply)
+            } else if (pending.isApply) {
                 Logger.Info("Settings", "设置已应用")
                 result.completionNotice := this._Notice(this.NOTICE_INFO, I18n.T("应用成功"), I18n.T("设置已应用！"))
             } else {
-                saved := true
-                EventBus.Publish("SettingsSaved", {success: true, committed: this._Committed})
                 Logger.Info("Settings", "设置已保存并关闭")
                 result.completionNotice := this._Notice(this.NOTICE_INFO, I18n.T("保存成功"),
                     I18n.T("设置已保存！后续可双击右下角托盘区图标或通过右键菜单打开设置"))
@@ -697,11 +821,16 @@ class SettingsService {
             notices: [],
             completionNotice: "",
             confirmation: "",
-            pending: ""
+            pending: "",
+            failedDomains: []
         }
         for notice in notices
             result.notices.Push(notice)
         return result
+    }
+
+    static IsCommittedStatus(status) {
+        return status = this.STATUS_COMMITTED || status = this.STATUS_COMMITTED_WITH_FAILURES
     }
 
     static _ConfirmationResult(pending, title, message, notices := []) {
