@@ -64,6 +64,7 @@ class CustomHotkeyStore {
             this.InitPath()
         target := this.File
         temp := target ".tmp-" A_TickCount "-" Random(1000, 9999)
+        wasCritical := A_IsCritical
         Critical "On"
         try {
             text := this._Serialize(entries)
@@ -97,7 +98,7 @@ class CustomHotkeyStore {
         } finally {
             if temp != "" && FileExist(temp)
                 try FileDelete(temp)
-            Critical "Off"
+            Critical(wasCritical)
         }
     }
 
