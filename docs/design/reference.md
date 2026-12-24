@@ -40,12 +40,12 @@
 
 ### 设置
 
-保存、应用、取消、重置由 `GuiManager` 直接调用 `SettingsService` 并消费结构化结果；`SettingsSaveRequested` / `SettingsApplyRequested` / `SettingsCancelRequested` / `SettingsResetRequested` 命令事件与 `SettingsCancelled` 事件已移除。
+保存、应用、取消、重置由 `GuiManager` 直接调用 `SettingsService` 并消费结构化结果；`SettingsSaveRequested` / `SettingsApplyRequested` / `SettingsCancelRequested` / `SettingsResetRequested` 命令事件与 `SettingsCancelled` 事件已移除。保存/应用/重置和单键写入后的运行态刷新由设置协调边界显式逐域应用配置并汇总 `failedDomains`，不再发布 `SettingsSaved`/`SettingsApplied`/`SettingsReset` 事件。
 
 | 事件 | 说明 |
 |------|------|
-| `SettingsSaved` / `SettingsApplied` / `SettingsReset` | 保留给只读观察者的设置事实；保存/应用携带 `{success: true, committed: 新已提交快照}`。设置窗口不订阅这些事件，直接处理命令结果 |
-| `SettingsChanged` | 单键设置已持久化并替换进已提交配置；payload 为 `{key, value, previousValue}`（`previousValue` 为写入前的已提交值）；已迁移的运行缓存据此按快照刷新，窗口据此同步草稿与控件并重算真实差异 |
+| `SettingsChanged` | 单键设置已持久化并替换进已提交配置；payload 为 `{key, value, previousValue}`（`previousValue` 为写入前的已提交值）；仅界面据此同步草稿与控件并重算真实差异，运行域不再订阅 |
+| `SettingsRuntimeApplyCompleted` | 单键设置完成显式运行域应用配置后的事实；payload 为 `{success, failedDomains}`；仅界面据此在 `failedDomains` 非空时显示失败域警告 |
 | `SettingsSaveStarting` | 保存前通知 |
 | `AutoBeginToggleCompleted` | 自动暂停或自动二倍速开关切换结果（`key`、`success`、`value`，界面层据此显示托盘反馈） |
 

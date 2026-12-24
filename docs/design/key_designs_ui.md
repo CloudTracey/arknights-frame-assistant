@@ -38,11 +38,11 @@
 
 `GuiManager` 持有窗口会话的 `_Draft`（`SettingsDraft`）和 `IsModified` 标志，不维护独立的初始值副本。窗口创建或从关闭态再次打开时由 `SettingsService.CreateDraft()` 从最新**已提交配置**派生草稿，`_CreateControls`、`_Update*FromDraft`、`_RefreshCustomHotkeyRows`、`_RefreshServerPathsText` 与冲突标红都只读这份草稿；`Hide()` 清空 `_Draft`，下次 `Show()` 重新派生。普通控件 `TrackChange(key)` 将帧率/主题/语言等显示值转换为配置值后写入草稿的 `SetImportant`/`SetCustom`，热键与 SwitchHotkey 由 `KeyBinder.EndChange` 直接写草稿，自定义按键增删改与 `CustomKeyEditor` 也只写草稿。每次写入后调用 `_ReevaluateModifiedState()`，用 `SettingsDraft.HasUnsavedChanges(SettingsService.GetCommitted())` 比较全部热键、重要设置、自定义设置与自定义按键（忽略自定义按键的 `Index`），再决定 `IsModified`、按钮与提示状态。
 
-保存/应用按钮直接把当前草稿引用传给 `SettingsService.Save(draft)`/`Apply(draft)`（服务在 Critical 临界区内克隆候选并捕获基线版本）并消费结构化结果；返回 `confirmation_required` 时 `_SubmitSettings` 先显示 `notices`，用 `MessageBox.Confirm` 收集确认，再由 `SettingsService.ResumeSubmission()` 继续同一次提交。成功后 `GuiManager` 先显示结果中的前置 `notices`，再从当前已提交快照重建 `_Draft`（`SettingsService.CreateDraft()`）并刷新控件，按草稿与已提交快照的真实差异重算脏状态，规范化后的值自然成为新基线；随后保存隐藏窗口、应用保留窗口，最后显示 `completionNotice` 的成功提示。失败不发布成功事实，窗口继续保留原草稿与主题预览。**语言切换会重建窗口**（`_ApplyCommittedSettings` 的 `_LanguageChanged` 分支）：重建后的 `Init()` 从已提交快照建立草稿，`_ReevaluateModifiedState()` 重新确认无差异，因此不会残留脏标志；应用成功切语言重建后由 `Show()` 保持窗口可见。取消由 `_CancelSettings` 直接调用协调边界，按结果重建视图、重算并隐藏；再次打开总是从最新已提交配置派生。
+保存/应用按钮直接把当前草稿引用传给 `SettingsService.Save(draft)`/`Apply(draft)`（服务在 Critical 临界区内克隆候选并捕获基线版本）并消费结构化结果；返回 `confirmation_required` 时 `_SubmitSettings` 先显示 `notices`，用 `MessageBox.Confirm` 收集确认，再由 `SettingsService.ResumeSubmission()` 继续同一次提交。成功后 `GuiManager` 先显示结果中的前置 `notices`，再从当前已提交快照重建 `_Draft`（`SettingsService.CreateDraft()`）并刷新控件，按草稿与已提交快照的真实差异重算脏状态，规范化后的值自然成为新基线；随后保存隐藏窗口、应用保留窗口，最后显示 `completionNotice`。`status` 为 `committed` 或 `committed_with_failures` 都按已提交处理；后者 `completionNotice` 是“设置已保存/应用，但部分功能未生效”的警告，仍回显新快照并保持保存隐藏/应用保留窗口，但不再显示普通成功提示；`_ApplyCommittedSettings()` 抛出异常时界面把 `settings_window` 失败域并入结果。失败（未提交）时窗口继续保留原草稿与主题预览。**语言切换会重建窗口**：界面在提交前记录 `I18n.GetCurrent()`，提交成功后按当前语言是否变化显式进入 `_ApplyCommittedSettings` 的 `_LanguageChanged` 分支，不只在 `LocaleChanged` 事件回调里置标志；重建后的 `Init()` 从已提交快照建立草稿，`_ReevaluateModifiedState()` 重新确认无差异，因此不会残留脏标志；应用成功切语言重建后由 `Show()` 保持窗口可见。取消由 `_CancelSettings` 直接调用协调边界，按结果重建视图、重算并隐藏；再次打开总是从最新已提交配置派生。
 
 **重建期间到达的监控事件不得写旧控件**：`Rebuild()` 在销毁旧主窗口**之前**必须把 `ServerPathsText`/`RunningClientsText` 等单控件引用置空。`GameMonitor` 的 `ForegroundClientChanged`/`GameClientsChanged` 可能在 `Init()` 完成前插进来，此时字段仍指向已销毁的控件，写入会抛 `The control is destroyed.`（日志表现为 `[EventBus] 事件回调异常`）。置空后刷新函数按空值跳过；新建控件本就会按当前数据重新生成文本，不会丢内容。
 
-**`SettingsChanged` 下发的单键变更必须同步草稿与控件**：该事件由 `SettingsService.UpdatePersistedValue` 在写盘并替换已提交快照后发布，payload 为 `{key, value, previousValue}`（`previousValue` 是写入前的已提交值）。从读取 `previousValue` 到发布该事件全程处于短 `Critical` 临界区，同键写入按落盘顺序串行，窗口收到的事件与快照、`previousValue` 顺序一致。窗口有活动草稿时，一般字段只把该键的新已提交值写进草稿的对应 `SetHotkey`/`SetCustom`/`SetImportant`，再 `_ApplySettingsChanged` 写回对应控件，其他字段草稿保持；随后 `_ReevaluateModifiedState()` 按新的已提交快照重新计算脏状态。路径字段（`GamePath` 及各 `GamePath<Id>`）例外：若写入前草稿值已不同于 `previousValue`（该路径字段已有未保存草稿），保留草稿与控件，只让新的已提交快照成为比较基线并重算脏状态；后台清理的空值或识别出的新路径都不能覆盖它。`GamePathDetected` 的自动填充只在已提交 `GamePath` 与当前草稿 `GamePath` 都为空时执行。窗口关闭（`_Draft` 为空）时忽略事件，下次打开从已提交配置派生。单键写入失败不发布事件，因此草稿、控件、脏状态和其他编辑均不变。自动开局开关切换完成后，`GuiManager` 订阅 `AutoBeginToggleCompleted` 显示开启/关闭托盘提示；单键路径不弹窗；保存/应用/取消/重置由界面直接调用并显示返回结果中的确认与提示，协调边界自身不弹窗或发托盘提示。
+**`SettingsChanged` 下发的单键变更必须同步草稿与控件**：该事件由 `SettingsService.UpdatePersistedValue` 在写盘与替换已提交快照的同一短 `Critical` 临界区内发布，payload 为 `{key, value, previousValue}`（`previousValue` 是写入前的已提交值）。窗口收到的事件与快照、`previousValue` 顺序一致；提交后的显式应用配置流程完成后通过 `SettingsRuntimeApplyCompleted`（payload `{success, failedDomains}`）通知界面提示，空失败列表不弹窗，不改变草稿同步顺序。窗口有活动草稿时，一般字段只把该键的新已提交值写进草稿的对应 `SetHotkey`/`SetCustom`/`SetImportant`，再 `_ApplySettingsChanged` 写回对应控件，其他字段草稿保持；随后 `_ReevaluateModifiedState()` 按新的已提交快照重新计算脏状态。路径字段（`GamePath` 及各 `GamePath<Id>`）例外：若写入前草稿值已不同于 `previousValue`（该路径字段已有未保存草稿），保留草稿与控件，只让新的已提交快照成为比较基线并重算脏状态；后台清理的空值或识别过程中的新路径都不能覆盖它。**用户显式点击「识别游戏路径」并收到 `GamePathDetected` 时，界面例外地用最新已提交路径覆盖全部路径字段草稿**；`GamePath` 已提交为空时使用事件携带的识别路径，其他非路径草稿保持不变并重新计算脏状态。窗口关闭（`_Draft` 为空）时忽略草稿同步，下次打开从已提交配置派生；`SettingsRuntimeApplyCompleted` 事件仍由 `GuiManager` 处理并显示“设置已保存，但部分功能未生效”的警告。单键写入未提交时不发布事件，因此草稿、控件、脏状态和其他编辑均不变。自动开局开关切换完成后，`GuiManager` 订阅 `AutoBeginToggleCompleted` 仅在全部应用配置成功时显示开启/关闭托盘提示；单键路径不弹窗；保存/应用/取消/重置由界面直接调用并显示返回结果中的确认与提示，协调边界自身不弹窗或发托盘提示。
 
 ## GUI 脏值对比
 
@@ -50,7 +50,7 @@
 
 `SwitchTab()` 只从草稿刷新控件，保留草稿修改及主题预览；显式取消/关闭时 `_CancelSettings` 直接调用 `SettingsService.Cancel()`，由该方法调用 `Theme.Confirm()` 清除预览并返回结果，窗口用已提交配置刷新控件视图后隐藏并丢弃草稿，不重载工作副本、不刷新运行态。`Hide()` 同时关闭 `CustomKeyEditor`，让它缓冲的编辑无法在窗口隐藏后写入新草稿。`_OnResetHotkeysClick` 先由界面弹确认，再直接调用 `SettingsService.Reset()` 并据返回结果把已提交的重置热键与 `SwitchHotkey` 写回草稿，保留其他草稿改动，再重新评估真实差异（当前阶段重置仍立即落盘；工单 14 改为只改草稿）。
 
-**自定义按键页**：行控件命名 `CustomHotkey{i}Key/Gear`（删除功能在编辑窗口内），行数据与冲突检测投影只读窗口草稿，`TrackChange` 对 `CustomHotkey*Key` 委托 `TrackCustomHotkeysChange`。
+**自定义按键页**：行控件命名 `CustomHotkey{i}Key/Gear`（删除功能在编辑窗口内），行数据与冲突检测使用的数据只读窗口草稿，`TrackChange` 对 `CustomHotkey*Key` 委托 `TrackCustomHotkeysChange`。
 
 新增可修改控件时需在草稿中提供对应字段，并在控件事件中调用 `TrackChange`；不要再访问 `Config` 旧工作副本或维护独立初始值快照。
 
@@ -66,7 +66,7 @@
 
 **主题随主提交落盘**：`ThemeMode` 与其余设置一起由 `SaveAllToIni(settings)` 提交，不再单独延后；`CustomHotkeys.json` 写入失败时随 Settings.ini 一起回滚，避免主题先于其他设置生效。`Theme.Confirm` 只在整次保存/应用成功后调用。
 
-颜色变化**预览（未保存）时只重绘**，不重建窗口、不重建热键组；保存/应用仍走常规设置流程（`HotkeyService._HandleSettingsSavedOrApplied()` 对任何保存/应用/重置都无条件 `EnableByTab()` 重建热键，与主题是否变化无关）。
+颜色变化**预览（未保存）时只重绘**，不重建窗口、不重建热键组；保存/应用仍走常规设置流程（显式热键应用配置 `HotkeyService.RefreshFromCommitted()` 对保存/应用/重置都无条件 `EnableByTab()` 重建热键，与主题是否变化无关）。单键写入只应用与该键相关的运行域（例如 `ThemeMode` 才应用主题、`SwitchHotkey`/热键键才重建热键），不会清掉未保存的主题预览或 HoldGuard 状态。
 
 ### Theme 类 API
 
@@ -90,7 +90,7 @@ Edit 仅接管深色非客户区边框，保留原生光标、选区与滚动；
 
 ## 主题日志与验证
 
-Theme 生命周期与低频模式变化使用现有 Logger；绘制故障按操作去重并延后写入（`_WarnOnce` 入队 + 一次性定时器 flush），不逐帧或逐次鼠标移动记录；**可预期的降级用 `_InfoOnce`**（系统版本不支持的可选 DWM 属性、系统未提供 Button 视觉主题），只有需要排查的故障才用 `_WarnOnce`（会写 critical 文件）。主题逻辑改动须验证 `Theme.Resolve`/`Normalize` 与 `Constants.NormalizeThemeMode` 的判定一致（纯逻辑，不建窗、不读注册表），通过不等同于 GUI 验收。
+Theme 生命周期与低频模式变化使用现有 Logger；绘制故障按操作去重并延后写入（`_WarnOnce` 入队 + 一次性定时器 flush），不逐帧或逐次鼠标移动记录；**可预期的降级用 `_InfoOnce`**（系统版本不支持的可选 DWM 属性、系统未提供 Button 视觉主题），只有需要排查的故障才用 `_WarnOnce`（会写 critical 文件）；`Refresh()` 刷新期内只把核心主题状态故障（系统应用主题读取、高对比度查询、主题画刷创建失败）存入 `Theme.LastRefreshError` 供 `theme` 应用配置检查判定失败，控件样式、DWM、绘制等局部降级仍只记日志。主题逻辑改动须验证 `Theme.Resolve`/`Normalize` 与 `Constants.NormalizeThemeMode` 的判定一致（纯逻辑，不建窗、不读注册表），通过不等同于 GUI 验收。
 
 `SafeWinGetClientPos(&ww,&wh)` 窗口不存在时返回 false（不抛 `TargetError`）；`SafePixelSearch`/`SafeImageSearch` 的坐标固定相对游戏窗口客户区：每次搜索按 `GameTarget.WinTitle()` 取该窗口客户区左上角换算为屏幕坐标，调用期间切到 `CoordMode "Pixel","Screen"`（`finally` 还原），命中坐标减回客户区坐标。坐标基准不取当前前台窗口，轮询中途切到其他窗口不会改变搜索位置。两个包装把 `PixelSearch`/`ImageSearch` 内部的 GDI `OSError`（搜索区域落在可见桌面外、副屏拔掉、窗口移出屏幕、锁屏/RDP 断开）按"未命中"处理并 **60 秒节流**记 Warn——失败时单次轮询会产生十余个搜索调用，逐次记 Warn 会刷屏、并反复把最近日志抄进 critical 文件。`ImageSearch` 在 AHK v2 无独立 Options 参数，容差/缩放前缀拼在 `ImageFile` 字符串内（如 `"*90 " path`），`ValueError`（图库加载失败）同样按未命中处理，资源缺失不应弹框打断监控。
 
