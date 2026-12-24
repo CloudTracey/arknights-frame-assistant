@@ -58,7 +58,7 @@ PR表现为：
 
 ## 开发环境
 
-本项目使用 **AutoHotkey v2** 进行开发（当前推荐版本 v2.0.26）。
+本项目使用 **AutoHotkey v2** 进行开发（当前推荐版本 v2.0.35）。
 
 ### 环境要求
 
@@ -69,7 +69,6 @@ PR表现为：
 
 仓库内的 `docs/` 目录收录了开发所需的离线文档：
 
-- `docs/ahk_docs/`：AHK v2 官方文档（离线版）
 - `docs/win_docs/`：项目所需的 Windows API 文档（`.md` 格式）
 
 ### 项目结构
@@ -164,7 +163,6 @@ PR表现为：
 ├── .vscode/                      # 编辑器配置
 │   └── settings.json             # 统一编码/行尾/缩进，避免 PR 噪音
 ├── docs/                         # 文档
-│   ├── ahk_docs/                 # AHK v2 官方文档（离线版）
 │   ├── design/                   # 架构与设计参考分册（改到对应模块时再读）
 │   │   ├── README.md             # 分册索引
 │   │   ├── module_responsibilities.md # 启动流程与模块职责表
