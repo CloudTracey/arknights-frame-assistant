@@ -139,7 +139,7 @@ class SettingsService {
             case "console":
                 enabled := this._Committed.GetImportant("DebugEnabled") = "1"
                 Logger.SetConsoleEnabled(enabled)
-                if (Logger.ConsoleEnabled != enabled)
+                if (Logger.ConsoleEnabled != enabled || (enabled && !Logger.ConsoleHandle))
                     throw Error(enabled ? "调试日志控制台未能开启" : "调试日志控制台未能关闭")
             case "language":
                 lang := this._Committed.GetImportant("Language")

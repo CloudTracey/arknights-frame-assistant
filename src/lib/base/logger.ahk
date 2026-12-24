@@ -100,8 +100,10 @@ class Logger {
                 DllCall("Kernel32\SetConsoleCtrlHandler", "Ptr", 0, "UInt", 1)
                 ; 缓存输出句柄
                 this.ConsoleHandle := DllCall("Kernel32\GetStdHandle", "Int", -11, "Ptr")
-                if (!this.ConsoleHandle)
-                    return  ; 无输出句柄 → 静默降级
+                if (!this.ConsoleHandle) {
+                    this.CloseConsole()
+                    return
+                }
                 ; 禁用 QuickEdit 选择模式
                 try {
                     consoleInput := DllCall("Kernel32\GetStdHandle", "Int", -10, "Ptr")  ; STD_INPUT_HANDLE
