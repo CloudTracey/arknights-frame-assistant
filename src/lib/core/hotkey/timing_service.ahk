@@ -14,19 +14,9 @@ class TimingService {
         return this._ClickDelay
     }
 
-    ; 订阅设置变更事件（由 bootstrap 调用，避免顶层副作用）
+    ; 订阅游戏帧率识别结果（由 bootstrap 调用，避免顶层副作用）
     static Init() {
-        EventBus.Subscribe("SettingsChanged", (data) => this._HandleSettingsChanged(data))
-        EventBus.Subscribe("SettingsSaved", (*) => this.Refresh())
-        EventBus.Subscribe("SettingsApplied", (*) => this.Refresh())
-        EventBus.Subscribe("SettingsReset", (*) => this.Refresh())
         EventBus.Subscribe("GameFrameRateChanged", (data) => this._HandleGameFrameRateChanged(data))
-    }
-
-    ; 处理单键设置变更：帧率/点击延迟变化时刷新缓存
-    static _HandleSettingsChanged(data) {
-        if (data.key = "Frame" || data.key = "ClickDelay")
-            this.Refresh()
     }
 
     ; 处理游戏帧率识别结果：仅「自动适配」模式使用该结果；手动档位不受影响

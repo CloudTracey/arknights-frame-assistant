@@ -66,20 +66,6 @@ class LevelDetector {
         this.SetGuardEnabled(true)
     }
 
-    ; 启动投票定时器
-    static Init() {
-        EventBus.Subscribe("SettingsChanged", (data) => this._HandleSettingsChanged(data))
-        EventBus.Subscribe("SettingsSaved", (*) => this.SyncGuardSetting())
-        EventBus.Subscribe("SettingsApplied", (*) => this.SyncGuardSetting())
-        EventBus.Subscribe("SettingsReset", (*) => this.SyncGuardSetting())
-    }
-
-    ; 处理单键设置变更
-    static _HandleSettingsChanged(data) {
-        if (data.key = "InLevelGuard")
-            this.SyncGuardSetting()
-    }
-
     ; 轮询投票
     static Poll() {
         this._PollCount += 1

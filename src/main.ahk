@@ -154,7 +154,6 @@ class App {
         GameClientRegistry.Init()
         LogExporter.Init()
         HotkeyActionsStart()
-        LevelDetector.Init()
         KeyBinder.Start()
         HotkeyService.Init()
         TimingService.Init()

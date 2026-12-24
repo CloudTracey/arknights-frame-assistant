@@ -14,6 +14,8 @@ class Theme {
     static _SubclassPtr := 0
     static _RefreshCallback := ""
     static _PaintErrorLogged := false
+    static _InRefresh := false
+    static LastRefreshError := ""
     static _PaletteSignature := ""
     static _LoggedKeys := Map()
     static _PendingLogs := []
@@ -96,22 +98,32 @@ class Theme {
     static Refresh(*) {
         wasCritical := A_IsCritical
         Critical("On")
-        try this._Refresh()
-        finally Critical(wasCritical)
+        try {
+            this.LastRefreshError := ""
+            this._InRefresh := true
+            try this._Refresh()
+            finally this._InRefresh := false
+        } finally Critical(wasCritical)
     }
 
     static _Refresh() {
         appsLight := 1
         try appsLight := RegRead("HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1)
-        catch as err
-            this._WarnOnce("AppsUseLightTheme", "读取系统应用主题失败，使用浅色默认值：" err.Message)
+        catch as err {
+            refreshError := "读取系统应用主题失败，使用浅色默认值：" err.Message
+            this._RecordRefreshError(refreshError)
+            this._WarnOnce("AppsUseLightTheme", refreshError)
+        }
         ; HIGHCONTRASTW：cbSize(4) + dwFlags(4) + LPWSTR(指针宽度)；只读取 HCF_HIGHCONTRASTON
         hc := Buffer(8 + A_PtrSize, 0)
         NumPut("UInt", hc.Size, hc)
         if DllCall("user32\SystemParametersInfoW", "UInt", 0x42, "UInt", hc.Size, "Ptr", hc, "UInt", 0)
             this.HighContrast := !!(NumGet(hc, 4, "UInt") & 1)
-        else
-            this._WarnOnce("SPI_GET HIGHCONTRAST", "高对比度查询失败，保留上次状态，win32=" A_LastError)
+        else {
+            refreshError := "高对比度查询失败，保留上次状态，win32=" A_LastError
+            this._RecordRefreshError(refreshError)
+            this._WarnOnce("SPI_GET HIGHCONTRAST", refreshError)
+        }
         this.IsDark := this.Resolve(this.SavedMode, this.PreviewMode, appsLight, this.HighContrast) = "dark"
         signature := this.IsDark ":" this.HighContrast
         if this.HighContrast {
@@ -168,7 +180,9 @@ class Theme {
         if !this._Brushes.Has(color) {
             brush := DllCall("gdi32\CreateSolidBrush", "UInt", color, "Ptr")
             if !brush {
-                this._WarnOnce("CreateSolidBrush", "创建主题画刷失败，使用系统黑/白画刷，role=" role)
+                refreshError := "创建主题画刷失败，使用系统黑/白画刷，role=" role
+                this._RecordRefreshError(refreshError)
+                this._WarnOnce("CreateSolidBrush", refreshError)
                 ; Stock object 属于系统，不能纳入 _Brushes 的 DeleteObject 所有权
                 return DllCall("gdi32\GetStockObject", "Int", this.IsDark ? 4 : 0, "Ptr")
             }
@@ -245,6 +259,11 @@ class Theme {
     ; 每种事件每进程最多记录一次
     static _WarnOnce(key, message) {
         this._LogOnce("WARN", key, message)
+    }
+
+    static _RecordRefreshError(message) {
+        if (this._InRefresh && StrLen(this.LastRefreshError) = 0)
+            this.LastRefreshError := message
     }
 
     ; 可预期的降级

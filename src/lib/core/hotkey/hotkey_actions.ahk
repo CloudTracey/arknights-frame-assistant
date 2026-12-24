@@ -653,8 +653,10 @@ class HotkeyActions {
 
     ; 发布自动开局开关切换结果，由界面层负责提示
     static _PublishAutoBeginToggleResult(key, result) {
-        if (!result.success)
+        if (!result.committed)
             Logger.Warn("Settings", "单键设置写入失败：" result.message)
+        else if (!result.success)
+            Logger.Warn("Settings", "单键设置已提交，但运行态应用配置失败：" key)
         else
             Logger.Info("Settings", (key = "AutoBeginSpeed" ? "切换开局自动二倍速 → " : "切换开局自动暂停 → ") (result.value = "1" ? "开" : "关"))
         EventBus.Publish("AutoBeginToggleCompleted", {
