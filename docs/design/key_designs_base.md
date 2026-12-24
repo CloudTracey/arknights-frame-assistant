@@ -38,11 +38,21 @@
 
 ## Config 读写分离与工作副本
 
-`GetHotkey()`/`GetImportant()`/`GetCustom()` 返回内存工作副本（`_HotkeySettings`/`_ImportantSettings`/`_CustomSettings`），供 GUI 显示和冲突检测使用。`SetHotkey()`/`SetImportant()`/`SetCustom()` 仅写内存。
+`GetHotkey()`/`GetImportant()`/`GetCustom()` 返回旧内存工作副本（`_HotkeySettings`/`_ImportantSettings`/`_CustomSettings`）。设置窗口、按键录制和自定义按键编辑器只读写窗口自己的**设置草稿**，不再访问这份工作副本；收口前仅配置存储自身以及设置协调边界的启动加载、过渡期旧重置/单键镜像仍会使用它。
 
-`LoadFromIni()` 一次性从 INI 重载全部三组设置，用于显式丢弃内存中的未保存修改（取消设置时）。
+**已提交配置**由 `SettingsService` 持有的 `CommittedSettings` 只读快照承载，包含热键、重要设置、自定义设置和自定义按键的深拷贝。`Initialize()` 在加载与迁移完成后建立初始快照；保存/应用成功后再按规范化后的值整体重建，校验或持久化失败不改动。单键写入只用 `WithValue()` 替换本次实际写入的键（`Frame`/`Frame155` 成对同步），按键重置成功后只用 `WithHotkeys()` 替换热键与切换键，未提交的窗口草稿不会进入快照。自动暂停与自动二倍速切换由 `SettingsService.ToggleAutoBeginSetting()` 按快照当前值取反并持久化，不读取工作副本或调用方基准。快照只提供查询与只读拷贝（`GetHotkeys()`/`GetCustomSettings()` 返回克隆 Map），更新方法返回新实例。热键、时序、游戏监控、关卡守卫、更新与公告、游戏启动与随游戏自启、游戏按键映射和帧率识别均以只读快照为唯一运行来源；具体包括热键注册、切换键、失焦悬停、自定义按键编译执行、帧率与点击/过帧延迟、`BackCeaseOperations`、自动退出、自动开局暂停、自动开局二倍速、`InLevelGuard`、更新源/渠道/自动检查开关、Token 使用与校验、忽略的更新/公告版本、游戏路径/启动开关以及首选区服。主题初始模式、初始语言与调试控制台、启动时的 Token 日志脱敏/自启提示/热键冲突检查、诊断导出也读取同一快照。草稿写入不改变这些运行行为，成功保存/应用或单键写入后才按新值生效。
 
-热键注册和运行时逻辑不应触碰工作副本，应使用 `ReadHotkeyFromIni()`/`ReadImportantFromIni()`/`ReadCustomFromIni()` 直接从 INI 读取——这三个方法不会修改内存 Map。
+**设置草稿**由 `core/settings/settings_draft.ahk` 的 `SettingsDraft` 承载，覆盖热键、重要、自定义与自定义按键四组值。`SettingsService.CreateDraft()` 从当前已提交快照建立完整独立副本；`Clone()` 与 `GetHotkeys()`/`GetImportantSettings()`/`GetCustomSettings()`/`GetCustomHotkeys()` 均返回克隆，草稿编辑只改自身字段，规范化复用既有 `Config`/`Constants` 规则。`HasUnsavedChanges(committed)` 直接比较四组值与当前已提交快照（自定义按键忽略 `Index`），是窗口脏状态的唯一来源；`ValuesEqual()` 统一转字符串并区分大小写，兼容控件数值类型与已提交字符串的差异。`GuiManager._Draft` 是窗口会话持有的草稿：窗口创建/再次打开时从最新已提交快照派生（关闭后的窗口没有活跃草稿），所有控件初值、普通编辑、标签页设置、按键录制（`KeyBinder`）、自定义按键编辑（`CustomKeyEditor`）与热键冲突检测都只读写这份草稿；`Theme.Preview()` 仍只做临时显示预览。`GetDraft()` 仅在窗口需要刷新控件视图时返回当前草稿，不写已提交配置、磁盘或运行态。
+
+保存/应用点击时把 `this.GetDraft().Clone()` 作为命令负载传给 `SettingsService.Save(draft)`/`Apply(draft)`；`SettingsService.Init()` 订阅到的就是该草稿，不再从旧工作副本取候选。`Save()`/`Apply()` 克隆传入草稿后在候选上执行 `_ValidateDraft(draft)`/`_PersistDraft(draft)`，只规范化候选、清空已确认失效路径并落盘；校验或持久化失败返回 `{success: false}`，不改写窗口草稿（包括控件仍显示待提交值）、已提交快照或运行态。成功后按规范化候选重建已提交快照，返回并向 `SettingsSaved`/`SettingsApplied` 发布 `{success: true, committed: 新快照}`；`GuiManager` 用该提交结果通过 `SettingsDraft.FromCommitted()` 重建草稿和控件回显，重新按草稿与已提交快照的真实差异计算脏状态，保存成功后隐藏窗口，应用成功后保留窗口。`Config.ReplaceWorkingCopy(draft)` 仍为迁移期旧调用方保留，但窗口回显不再读取它。`Config.SaveAllToIni(settings)` 只接收显式值集，不读取内部工作副本。
+
+**单键写入**：`SettingsService.UpdatePersistedValue(key, value)` 保留原有配置键写入与原子写盘流程，并返回包含 `success`/`committed`/`status`/`key`/`value`/`message`/`failedDomains` 的结构化结果。该入口进入时保存当前线程的 Critical 状态，在 `Critical("On")` 短临界区内从读取 `previousValue` 开始依次完成写盘、`Config` 工作副本与 `_Committed` 更新及 `SettingsChanged` 发布，退出时恢复原状态；`Config._PersistSingleValue` 也保存并恢复调用前的 Critical 状态，保证嵌套调用不会提前解除保护，同键更新、快照与事件顺序始终一致。不对单键入口增加额外的设置键白名单或取值格式校验，调用方只传既有设置键及其值。成功后更新过渡期工作副本与 `WithValue()` 快照，并发布带 `key`/`value`/`previousValue` 的 `SettingsChanged`（`previousValue` 取写入前的已提交值，供窗口判断路径字段在写入前是否已有未保存草稿）；持久化失败不改已提交快照且不发布事件。设置窗口打开时由 `_OnSettingsChanged` 把普通字段的新已提交值写回草稿与控件；路径字段若写入前草稿值已不同于 `previousValue` 则保留草稿与控件，仅将已提交快照作为新的比较基线并重算脏状态。窗口关闭时不保留草稿。自动开局开关由 `SettingsService.ToggleAutoBeginSetting()` 在与单键入口相同的短临界区内按当前已提交快照取反并返回结果，热键动作取得结果后发布 `AutoBeginToggleCompleted` 供界面层显示托盘反馈；公告界面直接调用单键入口并在未写入时提示。单键入口本身不弹窗、不发托盘提示；保存/应用/取消/重置的既有弹窗仍留在协调边界，由工单 12 统一迁到界面层。
+
+取消和关闭只丢弃窗口草稿并恢复主题预览，不再重载工作副本或刷新运行态：`SettingsService.Cancel()` 调用 `Theme.Confirm(已提交的 ThemeMode)` 后发布 `SettingsCancelled`；`GuiManager` 随即用已提交快照刷新控件视图并隐藏窗口，`Hide()` 清空 `_Draft`。再次打开必然重新从最新已提交快照派生，旧草稿不会残留。
+
+普通运行域不得读取 `Config` 工作副本或直接读 INI，只能查询 `SettingsService.GetCommitted()` 返回的已提交快照。热键注册、切换键、失焦悬停、自定义按键编译执行、帧率/点击/过帧延迟、自动退出、自动开局暂停/二倍速、关卡守卫开关、更新相关模块、游戏启动/路径识别/随游戏自启、游戏按键映射、帧率识别的区服选择、主题初始状态、调试控制台、启动收尾检查与诊断导出均按此读取。`Theme.Init()` 不再自行读配置，初始 `SavedMode` 由 `SettingsService.Initialize()` 在快照建立后传入 `Theme.Confirm()`；启动早期单例冲突提示早于快照，只经配置存储的 `Config.ReadStartupLanguage()` 预读语言。`LoadFromIni()` 只由设置协调边界在启动加载时调用一次，不再用于取消设置。
+
+`Config.NormalizeCustomHotkeys(entries)` 是自定义按键类型/功能宽容校验与 `Index` 生成的唯一内存入口；建立已提交快照时经它生成已校验拷贝，运行时不再重读 `CustomHotkeys.json`。`tools/config_read_check.py` 阻止普通运行域调用 `Config` 的旧工作副本读取入口（`Get*`/`All*`/`Read*FromIni`/`LoadFromIni` 以及仅供启动预读的 `ReadStartupLanguage` 等）、旧工作副本写入入口（`Set*`/自定义按键增删改/旧重置与写回）或直接调用 `IniRead`；仅 `main.ahk` 的 `ReadStartupLanguage` 启动预读、配置存储自身与迁移白名单（当前只剩设置协调边界 `settings_service.ahk`）豁免。检查按不区分大小写的 `.ahk` 扩展名枚举源码，无法按 UTF-8 解码的文件直接判失败；设置窗口 `gui.ahk`、`key_bind.ahk`、`custom_key_editor.ahk` 已移出白名单，其余迁移豁免随后续票清零。
 
 `AllHotkeys`/`AllImportant`/`AllCustom` 三个属性直接返回内存 Map 的引用，供遍历使用——注意 `AllHotkeys` 的值是"真实键值"（`RealNewkeyFormat`），而 GUI 显示的是 `VirtualNewkeyFormat` 后的可读值。
 
@@ -50,13 +60,13 @@
 
 异常退出可能留下 `Settings.ini.bak-<tick>-<rand>`、`Settings.ini.tmp-<tick>-<rand>` 与 `CustomHotkeys.json.tmp-<tick>-<rand>`；`SettingsService.Initialize()` 启动时调用 `Config.CleanupStaleFiles()` / `CustomHotkeyStore.CleanupStaleFiles()` 按该命名模式清理（`CustomHotkeys.json.bak` 是损坏文件备份，不清理）。
 
-**保存失败可回滚**：`SaveAllToIni()` 通过 `ReplaceFileW` 的备份参数原子保留提交前的 Settings.ini，`SettingsService` 在 `CustomHotkeys.json` 也写成功后才删除该备份（`Config.DiscardIniBackup`）；后者写入失败时用备份原子替换回去（`Config.RollbackIni`），因此两个文件要么一起更新、要么都保持原状。回滚本身失败时保留备份并记录路径，提示用户配置可能已被部分修改。
+**保存失败可回滚**：`SaveAllToIni(settings)` 通过 `ReplaceFileW` 的备份参数原子保留提交前的 Settings.ini，`SettingsService` 在 `CustomHotkeys.json` 也写成功后才删除该备份（`Config.DiscardIniBackup`）；后者写入失败时用备份原子替换回去（`Config.RollbackIni`），因此两个文件要么一起更新、要么都保持原状。回滚本身失败时保留备份并记录路径，提示用户配置可能已被部分修改。
 
-计划任务不在文件事务内：保存前由 `SettingsService._SnapshotAutoStartState()` 读取已持久化的开关与路径，自启应用后任何失败都用 `_RestoreAutoStart()` 把任务恢复到该状态；恢复任务走 `EnsureTask` 而不走 `Apply`，因为待恢复的路径可能刚被用户确认清除或游戏已卸载，不能再做存在性校验。任务恢复失败时提示用户重启 AFA，启动校准会再次对齐。
+计划任务不在文件事务内：保存前由 `SettingsService._SnapshotAutoStartState()` 从**已提交配置**读取开关与路径，自启应用后任何失败都用 `_RestoreAutoStart()` 把任务恢复到该状态；恢复任务走 `EnsureTask` 而不走 `Apply`，因为待恢复的路径可能刚被用户确认清除或游戏已卸载，不能再做存在性校验。待应用的自启开关与路径由 `_BuildAutoStartCandidate(draft)` 从本次提交的候选草稿显式收集并传给 `_ApplyGameAutoStart(candidate)`，其中路径经 `GameAutoStartManager.NormalizeConfiguredGamePaths()` 规范化、去重；`GameAutoStartManager.GetConfiguredGamePaths(settings)` 只消费调用方传入的设置快照，启动校准 `Reconcile()` 传入 `SettingsService.GetCommitted()`。任务恢复失败时提示用户重启 AFA，启动校准会再次对齐。
 
-所有已配置的游戏路径（`GamePath` 与 `GamePath<Id>`）在写入 INI 前由 `SettingsService._NormalizeDraftGamePaths()` 规范化为绝对长路径（与「随游戏自动启动」是否开启无关）；任务订阅仍会内部规范化并去重。保存成功后 GUI 经 `_RefreshGamePathControls()` 从内存回读，不再有独立的路径规范化事件。保存失败时磁盘保持旧值，取消/重开时 GUI 回读旧值。
+所有已配置的游戏路径（`GamePath` 与 `GamePath<Id>`）在写入 INI 前由 `SettingsService._NormalizeDraftGamePaths(draft)` 只规范化为候选草稿中的绝对长路径（与「随游戏自动启动」是否开启无关）；任务订阅仍会内部规范化并去重。保存/应用成功后 GUI 用提交结果里的已提交快照重建草稿并刷新全部控件，所以规范化路径（以及已确认清空的失效路径）会回显并成为新基线；保存失败时窗口正在编辑的草稿、磁盘与已提交配置都保持提交前状态。取消/关闭后再次打开从最新已提交配置派生；后台单键写入改变已提交快照时也按真实差异重算脏状态，路径字段已有未保存草稿时保留草稿与控件，不被清理空值或识别值覆盖；保存时提交用户输入的路径，取消则丢弃草稿并回到最新已提交值。
 
-`Read*FromIni` 的取值也过一遍 `_NormalizeHotkeyValue`（热键串键）；`Set*` 同样规范化后再写内存——因此内存工作副本与 INI 的取值形态一致，GUI 不会显示大写主键。工作副本入口统一规范化 `ThemeMode`（`LoadFromIni`/`SetImportant` 内），单键写盘由 `_PersistSingleValue` 再规范化一次。
+`Read*FromIni` 的取值也过一遍 `_NormalizeHotkeyValue`（热键串键）；旧工作副本的 `Set*` 同样规范化后再写内存，设置草稿的 `SetHotkey`/`SetCustom` 复用同一规则——关键值形态一致，GUI 经 `VirtualNewkeyFormat` 显示且不会显示大写主键。工作副本入口统一规范化 `ThemeMode`（`LoadFromIni`/`SetImportant` 内），`SettingsDraft.SetImportant` 与单键写盘也各自复用 `Constants.NormalizeThemeMode`。
 
 首次运行由 `_EnsureConfigFileExists()` 全量写入三组默认值（跳过 `GitHubToken`）；已存在的文件由 `_BackfillMissingCustomDefaults()` 只补缺失的 `[Custom]` 键——用哨兵值区分"键不存在"与"键存在但值为空"（`; __AFA_MISSING_KEY__`），避免把用户显式清空的配置重新写成默认值。
 
@@ -89,10 +99,11 @@
 
 三合一监控，主轮询 `CheckGameStatus()` 每 400ms（进关检测期间 200ms）跑一次：
 
-**① 自动退出**：`AutoExit` 为 `1` 时，所有受管客户端都退出（`GameClientRegistry.HasClients()`；枚举失败再兜底 `GameTarget.ProcessExists()`，避免误退出）且 `_GameHasStarted` 为真才 `ExitApp`。`AutoExit` **运行时读 INI 实际保存值**而不是内存工作副本——GUI 里改了没应用不能影响它；且从关到开的那一刻要重置 `_GameHasStarted`，否则应用设置后会立刻因"游戏曾运行过"的历史记录触发自动退出。
+**① 自动退出**：`AutoExit` 为 `1` 时，所有受管客户端都退出（`GameClientRegistry.HasClients()`；枚举失败再兜底 `GameTarget.ProcessExists()`，避免误退出）且 `_GameHasStarted` 为真才 `ExitApp`。`AutoExit` 从 `SettingsService.GetCommitted()` 的已提交快照读取，不读 INI 也不读 GUI 工作副本——草稿里改了未保存/应用不影响它；且从关到开的那一刻要重置 `_GameHasStarted`，否则应用设置后会立刻因"游戏曾运行过"的历史记录触发自动退出。
 
 **② 自动开局暂停 / ③ 自动开局二倍速**：两者共用同一套进关检测状态机（黑屏 → Loading → 倍速按钮），任一开启即进入检测。**④ 按住开局暂停**（热键 `AutoBeginPauseHold`）复用同一套状态机的**后半段**：按下即直接进入「等待倍速按钮」（跳过黑屏/Loading），松手撤销。
 
+- **配置来源**：主轮询、`ActionBeginPause` 与命中倍速按钮后的处理都从 `SettingsService.GetCommitted()` 读取当前快照（主轮询一次取快照后在同一轮复用）；草稿不生效，自动暂停/自动二倍速切换热键的单键写入成功后，监控下一轮即按新的已提交值判断。
 - **黑屏**：17 点全屏采样（四角/四边/内部/中心各 5%、25%、50%、75%、95% 比例），纯黑 `0x000000` 容差 10，**允许 1 个点不命中**（游戏鼠标会遮住一个点），连续 4 个不命中即提前放弃。命中后挂一个 8 秒一次性超时（`_ScheduleTimeout(-8000)`）并把轮询压到 200ms。
 - **Loading**：三条水平扫描线（右下 Loading 文字 / 底部中央 / 屏幕居中）先排除红 `0xA60000`、蓝 `0x0070a3` 两种进关按钮（命中即放弃本次检测），再要求三线全白 `0xFFFFFF`（容差 0）→ 进入等待倍速按钮阶段，延迟 2 秒调度 `ActionBeginPause`。
 - **等待倍速按钮**：`ActionBeginPause` 起一个 `PauseWaitIntervalMs`(30ms) 的自排程定时器状态机，硬超时 `PauseWaitTimeoutMs`(8000ms)。**这里原本是 `while(true)` 忙等**（无 Sleep、无超时）：忙等期间主线程被占满、`HotIf` 求值全部排队，系统据此累计低级钩子超时并最终静默摘除键盘钩子（表现为所有热键失效）——改成"每拍只做一次小区域 `PixelSearch` 后立即返回"正是为了把主线程让出去。常规路径每拍遇到三种情况都会结束等待：游戏窗口消失、游戏已切出前台（与 `CheckGameStatus` 的前置条件一致，继续等等于对着遮挡窗口做像素判断，既可能凭空注入一次暂停也白占主线程）、超时。
@@ -102,18 +113,22 @@
 
 ## 游戏帧率自动识别（game_frame_rate.ahk）
 
-`GameFrameRate` 是「游戏内帧率」的唯一来源：启动时识别一次，之后由 `ForegroundClientChanged`/`GameClientsChanged` 事件与 10 秒轮询（与 GameKeys 一致）触发重算，结果变化才发布 `GameFrameRateChanged`。
+`GameFrameRate` 是「游戏内帧率」的唯一来源：启动时识别一次，之后由 `ForegroundClientChanged`/`GameClientsChanged` 事件、设置保存/应用成功与 10 秒轮询（与 GameKeys 一致）触发重算，结果变化才发布 `GameFrameRateChanged`。
 
-- **启用条件**：`Frame`/`Frame155` 为 `auto`（GUI「自动适配」）时，`TimingService` 才使用本模块的识别结果；手动档位时 `TimingService` 按所选档位用 `Constants.DelayForFrameText()` 换算，本模块仍会照常识别与记录日志（不改变手动延迟）。
+- **启用条件**：`TimingService.Refresh()` 从 `SettingsService.GetCommitted().GetImportant("Frame")` 判断，`auto`（GUI「自动适配」）时才使用本模块的识别结果；手动档位时按所选档位用 `Constants.DelayForFrameText()` 换算，本模块仍会照常识别与记录日志（不改变手动延迟）。点击延迟同样从已提交配置的 `ClickDelay` 刷新；草稿中的帧率或延迟修改不触发 `Refresh()`。
 - **数据来源**：游戏 Unity PlayerPrefs 的 `common_setting_*`（REG_BINARY，hex→UTF-8 JSON）中的 `fpsStrategy`（0/1/2 → 30/60/120fps）与 `enableVSync`（1 开启）。已知全名 `common_setting_h2012961537` 优先，其后按前缀枚举其余候选并逐个校验字段（值名后缀可能随游戏版本变化）；只比较这两个字段（值里还有音量等无关字段，不能比较原始 hex）。
 - **垂直同步开启**（`enableVSync=1`）时忽略 `fpsStrategy`，按游戏窗口所在显示器的当前刷新率取实际帧率：`DisplayInfo.GetRefreshRate(hwnd)` 走 `MonitorFromWindow` → `GetMonitorInfo` → `EnumDisplaySettings`（`dmDisplayFrequency`），失败回退主屏 `GetDeviceCaps(VREFRESH)`；多显示器/虚拟显示器环境必须按窗口取，不能取主屏或 WMI。
-- **区服**：跟随当前客户端——前台客户端 → 运行中客户端（优先上次区服）→ `PreferredServer`/`LastActiveServer` → 已安装区服（按 `ServerProfile.Order` 找存在注册表根者）→ CN；切换客户端后重算。
+- **区服**：跟随当前客户端——前台客户端 → 运行中客户端（优先本次运行上次活动区服）→ 可用的已提交 `PreferredServer` → 可用的本次运行上次活动区服 → 已安装区服（按 `ServerProfile.Order` 找存在注册表根者）→ CN；首选/上次活动区服在注册表根不存在时不会截断后续回退；切换客户端后重算，保存/应用后立即 `Refresh()`。上次活动区服由 `GameClientRegistry.LastActiveServerId` 在进程内记忆（`GetLastActiveServerId()` 读取），不写入设置草稿、已提交配置或磁盘；旧 `[Main] LastActiveServer` 键仅为配置兼容保留，运行时不再读写。`GameKeys` 的映射选择同样以前台客户端 → 有对应按键映射的首选区服 → 有映射的上次活动区服 → 有映射的已安装区服（按 `ServerProfile.Order`）→ CN 解析，不因失效的首选区服直接退到 CN。
 - **失败回退**：任何一次识别失败都发布 `ok=false`；「自动适配」模式下 `TimingService` 立即回退 60fps（`Delay60`），成功后自动恢复。日志只在结果变化时记录一次；**游戏未运行/未安装（拿不到窗口或注册表根）属预期状态**，用 `Info` 记录（不写入 critical 日志），只有 `common_setting` 值缺失、字段非法、刷新率读取失败等异常才用 `Warn`。
 - **GUI**：常规作战/快捷操作/卫戍协议/自定义按键页显示「游戏内帧率」下拉框，首项为「自动适配」（默认）并带两条模式提示；识别结果除日志外不在界面展示。
 
 ## 双源更新与自动降级
 
 更新系统支持 GitHub API 和国内源（腾讯云 COS+CDN）两源，`UpdateSource` 选首选源，失败自动降级备选源（`token_invalid`/`rate_limited` 静默降级）。国内源用 CDN 静态 `version.json`（`version`/`downloadUrl`/`releases`），`releases` 格式与 GitHub API 一致，复用 changelog 缓存。发布时 Action（`.github/workflows/release-sync.yml`）自动同步 exe 和 version.json 到 COS。
+
+更新检查、更新源/渠道选择、自动检查开关、GitHub Token 使用与验证、忽略更新/公告版本均从 `SettingsService.GetCommitted()` 读取。`GitHubTokenService` 的验证缓存绑定实际验证通过的 Token 值（`IsValidated(token)`），草稿 Token 的验证结果不会被误用于旧 Token，网络请求只使用本次检查的已提交 Token 或设置保存时显式传入的待校验 Token。自动检查发现已是最新时清除忽略记录、用户忽略版本经 `SettingsService.UpdatePersistedValue()` 单键写入，关闭公告由 `ChangelogUI` 直接调用同一命令并在失败时提示；写入失败不改动已提交快照。保存/应用后，下一次检查或公告判断使用新的已提交值。
+
+单次更新检查固定使用 `Updater._DoCheck()` 开始时捕获的已提交快照：该快照贯穿 `VersionChecker.Check()`、Token 验证、每个源的重试、`rate_limited`/`token_invalid` 静默降级，传入 `ReleaseRepository.CheckGithub(localVersion, committed)` / `CheckDomestic(localVersion, committed)`，请求不再在重试间隔中混读新提交的渠道或 Token。检查结果带实际提供更新的 `source`（`github`/`domestic`），并随 `UpdateAvailable` 携带本次设置快照到下载流程；下载重试耗尽时 `_GetFallbackDownloadInfo()` 按**实际失败来源**选择另一源，并用同一快照执行备选源检查，所以首选源失败后由备选源提供的下载，若备选源也失败会真正回退回首选源。
 
 **v1.8.1+ 双源 SHA-256 下载校验**：`expectedHash` 从版本检查结果一路透传到 `downloader`，下载完成后用 `_GetFileSha256`（分块流式 `CryptHashData`）校验，不匹配则删除文件并弹窗中止（防篡改）。GitHub 源从 asset 的 `digest` 字段（`sha256:<hex>`，正则限定 `"name":"AFA.exe"` asset）提取；国内源从 `version.json` 的 `sha256` 字段提取。`version.json` 的 `sha256` 由发布 Action 计算写入。
 

@@ -36,23 +36,23 @@
 
 ## 脏状态与窗口重建
 
-`GuiManager` 维护 `_InitialValues` 快照和 `IsModified` 标志。`CaptureInitialSnapshot()` 在设置加载/保存/应用后保存所有控件当前值，`TrackChange(key)` 在控件变更时将当前值与快照对比，同时将新值同步写入 Config 内存（热键控件和 SwitchHotkey 已由 `KeyBinder.EndChange` 提前写入，`TrackChange` 负责其余控件）。
+`GuiManager` 持有窗口会话的 `_Draft`（`SettingsDraft`）和 `IsModified` 标志，不维护独立的初始值副本。窗口创建或从关闭态再次打开时由 `SettingsService.CreateDraft()` 从最新**已提交配置**派生草稿，`_CreateControls`、`_Update*FromDraft`、`_RefreshCustomHotkeyRows`、`_RefreshServerPathsText` 与冲突标红都只读这份草稿；`Hide()` 清空 `_Draft`，下次 `Show()` 重新派生。普通控件 `TrackChange(key)` 将帧率/主题/语言等显示值转换为配置值后写入草稿的 `SetImportant`/`SetCustom`，热键与 SwitchHotkey 由 `KeyBinder.EndChange` 直接写草稿，自定义按键增删改与 `CustomKeyEditor` 也只写草稿。每次写入后调用 `_ReevaluateModifiedState()`，用 `SettingsDraft.HasUnsavedChanges(SettingsService.GetCommitted())` 比较全部热键、重要设置、自定义设置与自定义按键（忽略自定义按键的 `Index`），再决定 `IsModified`、按钮与提示状态。
 
-**语言切换会重建窗口**（`_OnSettingsSaved`/`_OnSettingsApplied` 的 `_LanguageChanged` 分支），该分支必须在 `Rebuild()` 之后同样执行 `SetIsModifiedFalse()` + `CaptureInitialSnapshot()`——否则保存成功后脏标志残留，重开窗口会误报"修改尚未保存或应用"并点亮保存/应用按钮。
+保存/应用按钮把 `this.GetDraft().Clone()` 交给设置协调边界作为候选；成功后 `GuiManager` 用 `SettingsSaved`/`SettingsApplied` 携带的已提交快照重建 `_Draft`（`SettingsDraft.FromCommitted()`）并刷新控件，再按草稿与已提交快照的真实差异重算脏状态，规范化后的值自然成为新基线；保存成功后隐藏、应用成功后保留窗口；失败不发布成功事实，窗口继续保留原草稿与主题预览。**语言切换会重建窗口**（`_OnSettingsSaved`/`_OnSettingsApplied` 的 `_LanguageChanged` 分支）：重建后的 `Init()` 从已提交快照建立草稿，`_ReevaluateModifiedState()` 重新确认无差异，因此不会残留脏标志；应用成功切语言重建后由 `Show()` 保持窗口可见。取消后按已提交配置重建视图、重算并隐藏；再次打开总是从最新已提交配置派生。
 
 **重建期间到达的监控事件不得写旧控件**：`Rebuild()` 在销毁旧主窗口**之前**必须把 `ServerPathsText`/`RunningClientsText` 等单控件引用置空。`GameMonitor` 的 `ForegroundClientChanged`/`GameClientsChanged` 可能在 `Init()` 完成前插进来，此时字段仍指向已销毁的控件，写入会抛 `The control is destroyed.`（日志表现为 `[EventBus] 事件回调异常`）。置空后刷新函数按空值跳过；新建控件本就会按当前数据重新生成文本，不会丢内容。
 
-**`SettingsChanged` 下发的单键变更必须同步快照**：该事件一律由 `SettingsService.UpdatePersistedValue` 发布（写 INI → 更新内存 → 发事件），即"值已持久化"。若只写回控件而不把 `_InitialValues[key]` 前移到新值，快照会停在窗口打开时的旧值——用户随后**第一次**手动改回旧值恰好与快照相等，`TrackChange` 判为"未修改"，保存/应用不亮（第二次点击才被识别）。修法：`_OnSettingsChanged` = `_ApplySettingsChanged`（写回控件）+ `_SyncInitialValue(key)`（快照对齐）。典型触发者：快捷键切换 `AutoBeginPause`/`AutoBeginSpeed`、自动识别游戏路径写 `GamePath`。
+**`SettingsChanged` 下发的单键变更必须同步草稿与控件**：该事件由 `SettingsService.UpdatePersistedValue` 在写盘并替换已提交快照后发布，payload 为 `{key, value, previousValue}`（`previousValue` 是写入前的已提交值）。从读取 `previousValue` 到发布该事件全程处于短 `Critical` 临界区，同键写入按落盘顺序串行，窗口收到的事件与快照、`previousValue` 顺序一致。窗口有活动草稿时，一般字段只把该键的新已提交值写进草稿的对应 `SetHotkey`/`SetCustom`/`SetImportant`，再 `_ApplySettingsChanged` 写回对应控件，其他字段草稿保持；随后 `_ReevaluateModifiedState()` 按新的已提交快照重新计算脏状态。路径字段（`GamePath` 及各 `GamePath<Id>`）例外：若写入前草稿值已不同于 `previousValue`（该路径字段已有未保存草稿），保留草稿与控件，只让新的已提交快照成为比较基线并重算脏状态；后台清理的空值或识别出的新路径都不能覆盖它。`GamePathDetected` 的自动填充只在已提交 `GamePath` 与当前草稿 `GamePath` 都为空时执行。窗口关闭（`_Draft` 为空）时忽略事件，下次打开从已提交配置派生。单键写入失败不发布事件，因此草稿、控件、脏状态和其他编辑均不变。自动开局开关切换完成后，`GuiManager` 订阅 `AutoBeginToggleCompleted` 显示开启/关闭托盘提示；单键路径不弹窗。保存/应用/取消/重置的现有弹窗暂仍由协调边界调用，由工单 12 统一迁至界面层。
 
 ## GUI 脏值对比
 
 `UpdateSaveButtonState()` 根据 `IsModified` 和 `HasHotkeyConflicts` 决定保存/应用按钮状态。`RefreshHotkeyConflicts()` 调用 `HotkeyConflictValidator` 进行增量字体标红（仅更新冲突状态变化的控件，使用 `_PrevConflictedControls` 做 diff）。
 
-`SwitchTab()` 保留内存修改及主题预览；显式取消由 `SettingsService.Cancel()` 重载配置。
+`SwitchTab()` 只从草稿刷新控件，保留草稿修改及主题预览；显式取消/关闭时 `SettingsService.Cancel()` 调用 `Theme.Confirm()` 清除预览并发布 `SettingsCancelled`，窗口用已提交配置刷新控件视图后隐藏并丢弃草稿，不重载工作副本、不刷新运行态。`Hide()` 同时关闭 `CustomKeyEditor`，让它缓冲的编辑无法在窗口隐藏后写入新草稿。`_OnSettingsReset` 仅把已提交的重置热键与 `SwitchHotkey` 写回草稿，保留其他草稿改动，再重新评估真实差异（当前阶段重置仍立即落盘；工单 14 改为只改草稿）。
 
-**自定义按键页**：行控件命名 `CustomHotkey{i}Key/Gear`（删除功能在编辑窗口内），`TrackChange` 对 `CustomHotkey*Key` 委托 `TrackCustomHotkeysChange`。
+**自定义按键页**：行控件命名 `CustomHotkey{i}Key/Gear`（删除功能在编辑窗口内），行数据与冲突检测投影只读窗口草稿，`TrackChange` 对 `CustomHotkey*Key` 委托 `TrackCustomHotkeysChange`。
 
-新增可修改控件时需在 `CaptureInitialSnapshot` 中添加对应 key，并在控件事件中调用 `TrackChange`。
+新增可修改控件时需在草稿中提供对应字段，并在控件事件中调用 `TrackChange`；不要再访问 `Config` 旧工作副本或维护独立初始值快照。
 
 ## 主题生命周期与预览
 
@@ -64,7 +64,7 @@
 
 `Theme.Preview` 仅更新显示，保存成功与取消经 `Theme.Confirm` 同步；预览优先于已保存模式，按键重置及切页不结束预览。
 
-**主题随主提交落盘**：`ThemeMode` 与其余设置一起由 `SaveAllToIni()` 提交，不再单独延后；`CustomHotkeys.json` 写入失败时随 Settings.ini 一起回滚，避免主题先于其他设置生效。`Theme.Confirm` 只在整次保存/应用成功后调用。
+**主题随主提交落盘**：`ThemeMode` 与其余设置一起由 `SaveAllToIni(settings)` 提交，不再单独延后；`CustomHotkeys.json` 写入失败时随 Settings.ini 一起回滚，避免主题先于其他设置生效。`Theme.Confirm` 只在整次保存/应用成功后调用。
 
 颜色变化**预览（未保存）时只重绘**，不重建窗口、不重建热键组；保存/应用仍走常规设置流程（`HotkeyService._HandleSettingsSavedOrApplied()` 对任何保存/应用/重置都无条件 `EnableByTab()` 重建热键，与主题是否变化无关）。
 
@@ -72,7 +72,7 @@
 
 `base/theme.ahk` 的 `Theme` 类是配色与窗口资源的唯一 owner：
 
-- `Init()` 读取 `ThemeMode`；`Color(role)` 返回语义色（如 `cError`/`cText`）。
+- `Init()` 只初始化主题状态与消息回调，不读取配置；初始 `SavedMode` 由 `SettingsService.Initialize()` 在已提交快照建立后经 `Theme.Confirm()` 注入。`Color(role)` 返回语义色（如 `cError`/`cText`）。
 - `Resolve(saved, preview, appsUseLightTheme, highContrast)` 决定实际模式（预览优先于已保存、高对比度优先）；`Normalize()` 是 `Constants.NormalizeThemeMode` 的薄封装。
 - 控件经 `Theme.Add(gui, kind, options)` / `Theme.SetFont` 登记；窗口经 `Theme.Attach(gui)` 登记、`Theme.Destroy(gui)` 注销。
 - `Preview(mode)` 只更新显示，`Confirm(mode)` 同步已保存模式。
@@ -138,7 +138,7 @@ Theme 生命周期与低频模式变化使用现有 Logger；绘制故障按操�
 
 ## GUI 控件统一管理
 
-对于批量重复的控件组（如过帧延迟字段、导航分类），优先使用列表/Map 集中定义再循环遍历（如 `FrameSkipDelayKeys`、`OtherCategories`），避免单个 try 块的 OR 链，便于扩展。
+对于批量重复的控件组（如过帧标签、导航分类），优先使用列表/Map 集中定义再循环遍历（如 `FrameSkipLabels`、`OtherCategories`），避免单个 try 块的 OR 链，便于扩展。
 
 ## 顶部标签页管理器（gui.ahk）
 

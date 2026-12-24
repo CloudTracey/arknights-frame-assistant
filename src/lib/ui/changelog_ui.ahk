@@ -43,7 +43,11 @@ class ChangelogUI {
     static _OnConfirm(chkBox) {
         Logger.Info("ChangelogUI", "关闭更新公告，版本=" this.CurrentVersion "，不再提示=" (chkBox.Value ? "是" : "否"))
         if chkBox.Value {
-            EventBus.Publish("ChangelogDismissRequested", {version: this.CurrentVersion})
+            result := SettingsService.UpdatePersistedValue("DismissedChangelogVersion", this.CurrentVersion)
+            if (!result.success) {
+                Logger.Warn("Changelog", "忽略版本保存失败：" result.message)
+                MessageBox.Warning(I18n.T("更新公告已关闭，但忽略状态未能保存。下次启动可能会再次显示，请检查 Settings.ini 的写入权限。"), I18n.T("配置未保存"))
+            }
         }
         Theme.Destroy(this.GuiObj)
     }

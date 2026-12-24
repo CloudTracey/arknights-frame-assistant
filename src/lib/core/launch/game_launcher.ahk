@@ -9,7 +9,7 @@ class GameLauncher {
 
     ; 确认是否自动启动
     static OnAppStarted() {
-        if (Config.GetImportant("AutoRunGame") == "1") {
+        if (SettingsService.GetCommitted().GetImportant("AutoRunGame") == "1") {
             this.Launch()
         }
     }
@@ -22,37 +22,43 @@ class GameLauncher {
         clients := GameClientRegistry.GetClients()
         firstPath := ""
         detected := false
-        defaultGamePath := Config.GetImportant("GamePath")
+        committed := SettingsService.GetCommitted()
+        defaultGamePath := committed.GetImportant("GamePath")
         identified := Map()  ; 已由运行中客户端识别的区服
 
         for client in clients {
             if (client.exePath = "")
                 continue
             detected := true
-            if (firstPath = "" && defaultGamePath = "")
-                firstPath := client.exePath
             if (client.serverId != "" && client.serverId != "Unknown") {
-                identified[client.serverId] := true
                 key := "GamePath" client.serverId
-                SettingsService.UpdatePersistedValue(key, client.exePath)
-                Logger.Info("GameLauncher", "识别到 " client.serverId " 游戏路径：" client.exePath)
+                savedPath := this._PersistDetectedGamePath(key, client.exePath, "识别到 " client.serverId " 游戏路径")
+                if (savedPath = "")
+                    continue
+                identified[client.serverId] := true
+                if (firstPath = "" && defaultGamePath = "")
+                    firstPath := savedPath
             } else if (defaultGamePath = "") {
-                SettingsService.UpdatePersistedValue("GamePath", client.exePath)
-                Logger.Info("GameLauncher", "识别到未知区服游戏路径：" client.exePath)
+                savedPath := this._PersistDetectedGamePath("GamePath", client.exePath, "识别到未知区服游戏路径")
+                if (savedPath = "")
+                    continue
+                if (firstPath = "")
+                    firstPath := savedPath
             }
         }
 
         ; 未运行的区服按目录特征扫描
-        installed := ServerProfile.FindInstalledPaths()
+        installed := ServerProfile.FindInstalledPaths(SettingsService.GetCommitted())
         for serverId, path in installed {
             detected := true
-            if (firstPath = "" && defaultGamePath = "")
-                firstPath := path
             if (identified.Has(serverId))
                 continue
             key := "GamePath" serverId
-            SettingsService.UpdatePersistedValue(key, path)
-            Logger.Info("GameLauncher", "扫描识别到 " serverId " 游戏路径：" path)
+            savedPath := this._PersistDetectedGamePath(key, path, "扫描识别到 " serverId " 游戏路径")
+            if (savedPath = "")
+                continue
+            if (firstPath = "" && defaultGamePath = "")
+                firstPath := savedPath
         }
 
         if (detected) {
@@ -67,6 +73,17 @@ class GameLauncher {
         MessageBox.Warning(message, I18n.T("识别失败"))
     }
 
+    ; 持久化识别到的游戏路径，返回已提交值；未写入时返回空字符串
+    static _PersistDetectedGamePath(key, path, description) {
+        result := SettingsService.UpdatePersistedValue(key, path)
+        if (!result.success) {
+            Logger.Warn("GameLauncher", "保存识别到的游戏路径失败（" key "）：" result.message)
+            return ""
+        }
+        Logger.Info("GameLauncher", description "：" result.value)
+        return result.value
+    }
+
     ; 路径数组拼成多行文本
     static _JoinPaths(paths) {
         text := ""
@@ -79,8 +96,9 @@ class GameLauncher {
     ; 判定须与 SettingsService 保存校验同源（FileExist + FromExePath）
     static _CleanUpGamePaths() {
         cleaned := []
+        committed := SettingsService.GetCommitted()
         for entry in ServerProfile.AllGamePathEntries() {
-            path := Config.GetImportant(entry.key)
+            path := committed.GetImportant(entry.key)
             if (path = "")
                 continue
             reason := ""
@@ -109,7 +127,7 @@ class GameLauncher {
 
     ; 启动游戏
     static Launch() {
-        gamePath := Config.GetImportant("GamePath")
+        gamePath := SettingsService.GetCommitted().GetImportant("GamePath")
 
         if GameClientRegistry.HasClients() || GameTarget.ProcessExists() {
             Logger.Info("GameLauncher", "游戏已在运行，跳过启动")

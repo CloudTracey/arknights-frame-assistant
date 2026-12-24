@@ -14,12 +14,16 @@ class ReleaseRepository {
     ; 缓存文件路径
     static CacheFile := ""
 
+    ; 检查结果实际来源标识
+    static SourceGithub := "github"
+    static SourceDomestic := "domestic"
+
     ; 超时设置（毫秒）
     static TimeoutMs := 5000
 
-    static CheckGithub(localVersion) {
-        useGitHubToken := Config.GetImportant("UseGitHubToken")
-        updateChannel := Config.GetImportant("UpdateChannel")
+    static CheckGithub(localVersion, committed) {
+        useGitHubToken := committed.GetImportant("UseGitHubToken")
+        updateChannel := committed.GetImportant("UpdateChannel")
         isStable := (updateChannel == "1")
 
         ; 选择API URL
@@ -47,7 +51,7 @@ class ReleaseRepository {
         ; 是否使用GitHub Token进行更新检查
         if (useGitHubToken == 1) {
             ; 获取Token
-            gitHubToken := Config.GetImportant("GitHubToken")
+            gitHubToken := committed.GetImportant("GitHubToken")
             VersionChecker._Log("GitHub Token长度: " StrLen(gitHubToken))
         }
 
@@ -135,7 +139,7 @@ class ReleaseRepository {
                 if (compareResult < 0) {
                     VersionChecker._Log("发现新版本: " remoteVersion)
                     Logger.Info("VersionChecker", "发现新版本：" remoteVersion)
-                    return {status: "update_available", localVersion: localVersion, remoteVersion: remoteVersion, downloadUrl: downloadUrl, expectedHash: expectedHash, changelogBody: changelogBody}
+                    return {status: "update_available", localVersion: localVersion, remoteVersion: remoteVersion, downloadUrl: downloadUrl, expectedHash: expectedHash, changelogBody: changelogBody, source: this.SourceGithub}
                 } else {
                     VersionChecker._Log("已是最新版本")
                     Logger.Info("VersionChecker", "已是最新版本")
@@ -187,7 +191,7 @@ class ReleaseRepository {
                 if (compareResult < 0) {
                     VersionChecker._Log("发现新版本: " remoteVersion)
                     Logger.Info("VersionChecker", "发现新版本：" remoteVersion)
-                    return {status: "update_available", localVersion: localVersion, remoteVersion: remoteVersion, downloadUrl: downloadUrl, expectedHash: expectedHash, changelogBody: changelogBody}
+                    return {status: "update_available", localVersion: localVersion, remoteVersion: remoteVersion, downloadUrl: downloadUrl, expectedHash: expectedHash, changelogBody: changelogBody, source: this.SourceGithub}
                 } else {
                     VersionChecker._Log("已是最新版本")
                     Logger.Info("VersionChecker", "已是最新版本")
@@ -213,8 +217,8 @@ class ReleaseRepository {
     ; 内部：从国内源（COS+CDN）检查更新
     ; 返回格式与 _CheckFromGithub 一致
     ; 正式版：仅查 /stable；测试版：查 /beta + /stable 取最高版本（与 GitHub 行为对齐）
-    static CheckDomestic(localVersion) {
-        updateChannel := Config.GetImportant("UpdateChannel")
+    static CheckDomestic(localVersion, committed) {
+        updateChannel := committed.GetImportant("UpdateChannel")
         isStable := (updateChannel == "1")
 
         VersionChecker._Log("========== 国内源版本检查 ==========")
@@ -333,7 +337,7 @@ class ReleaseRepository {
             if (compareResult < 0) {
                 VersionChecker._Log("国内源发现新版本: " remoteVersion)
                 Logger.Info("VersionChecker", "国内源发现新版本：" remoteVersion)
-                return {status: "update_available", localVersion: localVersion, remoteVersion: remoteVersion, downloadUrl: downloadUrl, expectedHash: expectedHash, changelogBody: changelogBody}
+                return {status: "update_available", localVersion: localVersion, remoteVersion: remoteVersion, downloadUrl: downloadUrl, expectedHash: expectedHash, changelogBody: changelogBody, source: this.SourceDomestic}
             } else {
                 VersionChecker._Log("已是最新版本（国内源）")
                 Logger.Info("VersionChecker", "已是最新版本（国内源）")
@@ -347,7 +351,7 @@ class ReleaseRepository {
     }
 
     ; 内部：用单个源检查更新（带重试，最多 3 次）
-    ; checkFn: 一个 Func 对象，签名为 (localVersion) → result
+    ; checkFn: 一个 Func 对象，签名为 (localVersion, committed) → result
 
     static _FetchAllReleases(token := "") {
         try {
@@ -425,10 +429,11 @@ class ReleaseRepository {
     ; 获取并缓存全部 changelog 数据（不进行版本比较）
     ; 用于首次启动 / 从旧版本升级时生成 changelog.json
     static FetchChangelogCache() {
-        useGitHubToken := Config.GetImportant("UseGitHubToken")
+        committed := SettingsService.GetCommitted()
+        useGitHubToken := committed.GetImportant("UseGitHubToken")
         gitHubToken := ""
         if (useGitHubToken == 1)
-            gitHubToken := Config.GetImportant("GitHubToken")
+            gitHubToken := committed.GetImportant("GitHubToken")
 
         VersionChecker._Log("========== 获取 Changelog 缓存 ==========")
         releases := this._FetchAllReleases(gitHubToken)

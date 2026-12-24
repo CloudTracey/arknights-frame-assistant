@@ -404,7 +404,7 @@ class HotkeyActions {
             return
         try oldCtx := DllCall("SetThreadDpiAwarenessContext", "ptr", -3, "ptr")
         Logger.Info("HotkeyActions", actionName " 执行，key=" KeyForward.PureKeyName(ThisHotkey))
-        delay := Integer(Config.ReadCustomFromIni(delayConfigKey))
+        delay := Integer(SettingsService.GetCommitted().GetCustom(delayConfigKey))
         Critical
         ; ESC 同帧竞态防护：ESC 也在拦截正则内（守卫热键绑定 ESC 时），物理松开的补发 up 与注入 down 同帧会丢失按下
         GameKeys.MarkInjectedPress("Escape")
@@ -634,24 +634,34 @@ class HotkeyActions {
         }
         try DllCall("SetThreadDpiAwarenessContext", "ptr", oldCtx, "ptr")
     }
+
     ; 快捷切换开局暂停开关
     static ActionBeginPauseSwitch(ThisHotkey) {
-        currentValue := Config.GetImportant("AutoBeginPause")
-        newValue := (currentValue = "1") ? "0" : "1"
-        ; 只发布设置变更请求，由 SettingsService/临时处理器执行持久化与刷新
-        EventBus.Publish("SettingsValueChangeRequested", {key: "AutoBeginPause", value: newValue})
+        result := SettingsService.ToggleAutoBeginSetting("AutoBeginPause")
+        this._PublishAutoBeginToggleResult("AutoBeginPause", result)
         if InStr(ThisHotkey, "Wheel")
             return
     }
 
     ; 快捷切换开局自动二倍速开关
     static ActionBeginSpeedSwitch(ThisHotkey) {
-        currentValue := Config.GetImportant("AutoBeginSpeed")
-        newValue := (currentValue = "1") ? "0" : "1"
-        ; 只发布设置变更请求，由 SettingsService 执行持久化与刷新
-        EventBus.Publish("SettingsValueChangeRequested", {key: "AutoBeginSpeed", value: newValue})
+        result := SettingsService.ToggleAutoBeginSetting("AutoBeginSpeed")
+        this._PublishAutoBeginToggleResult("AutoBeginSpeed", result)
         if InStr(ThisHotkey, "Wheel")
             return
+    }
+
+    ; 发布自动开局开关切换结果，由界面层负责提示
+    static _PublishAutoBeginToggleResult(key, result) {
+        if (!result.success)
+            Logger.Warn("Settings", "单键设置写入失败：" result.message)
+        else
+            Logger.Info("Settings", (key = "AutoBeginSpeed" ? "切换开局自动二倍速 → " : "切换开局自动暂停 → ") (result.value = "1" ? "开" : "关"))
+        EventBus.Publish("AutoBeginToggleCompleted", {
+            key: key,
+            success: result.success,
+            value: result.value
+        })
     }
 
     ; 按住开局暂停
@@ -769,7 +779,7 @@ class HotkeyActions {
         GameKeys.MarkInjectedPress("Escape")
         Send "{ESC Down}"
         ; 勾选"使用“返回上级菜单”放弃行动"时，ESC 后补发 battleLeftPopup（还原旧版放弃行动行为）
-        if (Config.ReadImportantFromIni("BackCeaseOperations") = "1") {
+        if (SettingsService.GetCommitted().GetImportant("BackCeaseOperations") = "1") {
             GameKeys.SendDown("battleLeftPopup")
             USleep(50)
             GameKeys.UnmarkInjectedPress("Escape")

@@ -28,7 +28,7 @@ class GuiManager {
     static HasHotkeyConflicts := false
     static _PrevConflictedControls := Map()  ; 上次冲突控件集合，用于增量字体更新
     static _OverlayZWarned := false  ; 双缓冲叠层调整失败仅告警一次
-    static _InitialValues := Map()  ; 初始值快照，用于脏值对比
+    static _Draft := ""            ; 设置窗口会话持有的独立设置草稿
     static _HoverOperateWarned := false  ; 本次运行是否已确认过失焦悬停热键风险
     static HintUnsaved := ""       ; 提示文字
     static IsStrongHoldPlanActive := false  ; 镜像 HotkeyService._Group：热键组当前是否为卫戍协议方案
@@ -97,27 +97,22 @@ class GuiManager {
     static CurrentTab := ""    ; 当前显示的标签页
     static LastActiveTab := "keyBind"  ; 最后选中的功能标签页（排除 other/customKeys/specialOps 管理页）
     static FrameSkipLabels := Map()     ; 过帧标签控件（用于动态更新文本）
-    static FrameSkipDelayKeys := ["FrameSkip16msDelay", "FrameSkip33msDelay", "FrameSkip166msDelay"]
     ; 自定义按键页
     static CustomKeyControls := []      ; 自定义按键页静态控件（按钮/GroupBox/提示语；行控件不入此列表，由行刷新控制显隐）
     static CustomRows := []             ; 预建 12 行：Array<{Label, Edit, Gear}>
     static CustomHotkeyRowStartY := 86  ; 首行 y（对齐常规作战行链）
     static CustomHotkeyRowHeight := 37  ; 行高（含间距）
-    static _InitialCustomHotkeys := []  ; 自定义按键快照（脏值对比）
     static TxtCustomKeys := ""          ; "自定义按键"标签文本
     static TabCustomKeys := ""          ; "自定义按键"标签点击区域
     static TxtSpecialOps := ""          ; "特殊操作"标签文本
     static TabSpecialOps := ""          ; "特殊操作"标签点击区域
-    ; 具有对应 GUI 控件的 Important 设置；不直接遍历 Config.AllImportant，后者还包含内部字段
-    static GuiImportantKeys := ["Frame", "AutoExit", "AutoOpenSettings", "ExitOnWindowClose",
-        "DefaultStrongHoldProtocol", "TabOrder", "HiddenTabs", "AutoRunGame", "AutoStartWithGame", "GamePath",
-        "UpdateChannel", "UpdateSource", "AutoUpdate", "UseGitHubToken", "GitHubToken", "AutoBeginPause", "AutoBeginSpeed",
-        "BackCeaseOperations", "InLevelGuard", "DebugEnabled", "Language", "ThemeMode"]
 
     ; 初始化GUI（单例模式）
     static Init() {
         if (this.MainGui != "")
             return
+        if !IsObject(this._Draft)
+            this._Draft := SettingsService.CreateDraft()
 
         ; 窗口设置
         this.WindowName := I18n.T("明日方舟帧操小助手 ArknightsFrameAssistant - {1}", Version.Get())
@@ -133,7 +128,7 @@ class GuiManager {
 
         ; 创建控件
         this._CreateControls()
-        this.LoadTabSettingsFromConfig()
+        this.LoadTabSettingsFromDraft()
         this.CommitTabSettings(false)
         this.RenderTabManager()
 
@@ -142,7 +137,7 @@ class GuiManager {
         this.RegisterTabManagerMouseHandlers()
 
         ; 初始化标签页
-        if (Config.GetImportant("DefaultStrongHoldProtocol") == "1"
+        if (SettingsService.GetCommitted().GetImportant("DefaultStrongHoldProtocol") == "1"
             && this.IsTabVisible("strongHoldProtocol"))
             this.DefaultTab := "strongHoldProtocol"
         else
@@ -159,14 +154,14 @@ class GuiManager {
         A_TrayMenu.Default := I18n.T("打开设置界面")
 
         ; 根据设置决定是否自动显示
-        if (Config.GetImportant("AutoOpenSettings") == "1") {
+        if (SettingsService.GetCommitted().GetImportant("AutoOpenSettings") == "1") {
             this.Show()
         }
     }
 
     ; 处理设置窗口标题栏关闭按钮和 Alt+F4
     static _HandleWindowClose(*) {
-        if (Config.GetImportant("ExitOnWindowClose") == "1") {
+        if (SettingsService.GetCommitted().GetImportant("ExitOnWindowClose") == "1") {
             ExitApp()
             return
         }
@@ -180,7 +175,7 @@ class GuiManager {
         AddBindRow(LabelText, KeyVar, colX, descKey, argsProvider := "") {
             controls := []
             txt := Theme.Add(this.MainGui, "Text", "x" (colX + 135 - bindLabelW) " y+16 w" bindLabelW " Right +0x200", LabelText)
-            edit := Theme.Add(this.MainGui, "Edit", "x" (colX + 155) " yp-4 w140 Center -TabStop Uppercase v" KeyVar, Config.GetHotkey(KeyVar))
+            edit := Theme.Add(this.MainGui, "Edit", "x" (colX + 155) " yp-4 w140 Center -TabStop Uppercase v" KeyVar, this._Draft.GetHotkey(KeyVar))
             StatusBarHints.Register(txt, descKey, argsProvider)
             StatusBarHints.Register(edit, descKey, argsProvider)
             controls.Push(txt)
@@ -294,11 +289,11 @@ class GuiManager {
             }
             skipArgs := ""
             if (item.id = "16ms")
-                skipArgs := (*) => [Config.GetCustom("FrameSkip16msDelay")]
+                skipArgs := (*) => [GuiManager._Draft.GetCustom("FrameSkip16msDelay")]
             else if (item.id = "33ms")
-                skipArgs := (*) => [Config.GetCustom("FrameSkip33msDelay")]
+                skipArgs := (*) => [GuiManager._Draft.GetCustom("FrameSkip33msDelay")]
             else if (item.id = "166ms")
-                skipArgs := (*) => [Config.GetCustom("FrameSkip166msDelay")]
+                skipArgs := (*) => [GuiManager._Draft.GetCustom("FrameSkip166msDelay")]
             row := AddBindRow(I18n.T(item.nameKey), item.id, bindColX, item.descKey, skipArgs)
             this.KeybindControls.Push(row*)
             if (item.id = "16ms" || item.id = "33ms" || item.id = "166ms")
@@ -330,7 +325,7 @@ class GuiManager {
         this.GuiFrame := Theme.Add(this.MainGui, "DropDownList", "x155 y+-18 w140 vFrame", this._BuildFrameLabels())
         this.GuiFrame.OnEvent("Change", (*) => this.TrackChange("Frame"))
         StatusBarHints.Register(this.GuiFrame, "游戏内的帧率")
-        frameText := Config.GetImportant("Frame")
+        frameText := this._Draft.GetImportant("Frame")
         this.MainGui["Frame"].Value := this._FrameTextToIndex(frameText)
         this.FrameRateControls.Push(txtFrame)
         this.FrameRateControls.Push(this.GuiFrame)
@@ -342,7 +337,7 @@ class GuiManager {
         checkboxBackCease := Theme.Add(this.MainGui, "Checkbox", "x" auxRowX " y" auxRowY " h24 vBackCeaseOperations", I18n.T(" 使用“返回上级菜单”放弃行动"))
         checkboxBackCease.OnEvent("Click", (*) => this.TrackChange("BackCeaseOperations"))
         StatusBarHints.Register(checkboxBackCease, "使“返回上级菜单”按下ESC的同时按下“放弃行动”键")
-        this.MainGui["BackCeaseOperations"].Value := Config.GetImportant("BackCeaseOperations")
+        this.MainGui["BackCeaseOperations"].Value := this._Draft.GetImportant("BackCeaseOperations")
         this.QuickControls.Push(checkboxBackCease)
 
         ; 关卡守卫开关
@@ -351,7 +346,7 @@ class GuiManager {
         checkboxCombatGuard.Move(Min(auxRowX, 708 - cbGW), cbGY, cbGW)
         checkboxCombatGuard.OnEvent("Click", (*) => this.TrackChange("InLevelGuard"))
         StatusBarHints.Register(checkboxCombatGuard, "识别关卡界面，在关卡界面外禁用常规作战热键，避免误触发")
-        this.MainGui["InLevelGuard"].Value := Config.GetImportant("InLevelGuard")
+        this.MainGui["InLevelGuard"].Value := this._Draft.GetImportant("InLevelGuard")
         this.KeybindControls.Push(checkboxCombatGuard)
 
         ; 帧数设置提示语
@@ -470,13 +465,13 @@ class GuiManager {
         checkboxSpecialOpsPause := Theme.Add(this.MainGui, "Checkbox", "x" this.GuiXMargin " y" specialOpsRowY " h24 vAutoBeginPause", I18n.T(" 启用开局自动暂停"))
         checkboxSpecialOpsPause.OnEvent("Click", (*) => this.TrackChange("AutoBeginPause"))
         StatusBarHints.Register(checkboxSpecialOpsPause, "进入关卡时自动按下暂停，按下绑定的快捷键可切换功能启用或停用")
-        this.MainGui["AutoBeginPause"].Value := Config.GetImportant("AutoBeginPause")
+        this.MainGui["AutoBeginPause"].Value := this._Draft.GetImportant("AutoBeginPause")
         this.SpecialOpsControls.Push(checkboxSpecialOpsPause)
 
         txtSpecialOpsPauseToggle := Theme.Add(this.MainGui, "Text", "x" this.GuiXMargin " y" (specialOpsRowY + 33),
             I18n.T("「启用/禁用开局自动暂停」快捷键"))
         editSpecialOpsPauseToggle := Theme.Add(this.MainGui, "Edit", "x+20 yp-4 w140 Center -TabStop Uppercase vAutoBeginPauseSwitch",
-            Config.GetHotkey("AutoBeginPauseSwitch"))
+            this._Draft.GetHotkey("AutoBeginPauseSwitch"))
         StatusBarHints.Register(txtSpecialOpsPauseToggle, "按下后切换开局自动暂停的启用/禁用")
         StatusBarHints.Register(editSpecialOpsPauseToggle, "按下后切换开局自动暂停的启用/禁用")
         this.SpecialOpsControls.Push(txtSpecialOpsPauseToggle)
@@ -485,7 +480,7 @@ class GuiManager {
         txtSpecialOpsPauseHold := Theme.Add(this.MainGui, "Text", "x" this.GuiXMargin " y" (specialOpsRowY + 66),
             I18n.T("「按住开局暂停」快捷键"))
         editSpecialOpsPauseHold := Theme.Add(this.MainGui, "Edit", "x+20 yp-4 w140 Center -TabStop Uppercase vAutoBeginPauseHold",
-            Config.GetHotkey("AutoBeginPauseHold"))
+            this._Draft.GetHotkey("AutoBeginPauseHold"))
         StatusBarHints.Register(txtSpecialOpsPauseHold, "在关卡加载时按住，进入关卡后会自动暂停（不受「启用开局自动暂停」勾选与否的影响）")
         StatusBarHints.Register(editSpecialOpsPauseHold, "在关卡加载时按住，进入关卡后会自动暂停（不受「启用开局自动暂停」勾选与否的影响）")
         this.SpecialOpsControls.Push(txtSpecialOpsPauseHold)
@@ -503,13 +498,13 @@ class GuiManager {
         checkboxSpecialOpsSpeed := Theme.Add(this.MainGui, "Checkbox", "x" this.GuiXMargin " y" specialOpsSpeedRowY " h24 vAutoBeginSpeed", I18n.T(" 启用开局自动二倍速"))
         checkboxSpecialOpsSpeed.OnEvent("Click", (*) => this.TrackChange("AutoBeginSpeed"))
         StatusBarHints.Register(checkboxSpecialOpsSpeed, "进入关卡时自动切换到二倍速")
-        this.MainGui["AutoBeginSpeed"].Value := Config.GetImportant("AutoBeginSpeed")
+        this.MainGui["AutoBeginSpeed"].Value := this._Draft.GetImportant("AutoBeginSpeed")
         this.SpecialOpsControls.Push(checkboxSpecialOpsSpeed)
 
         txtSpecialOpsSpeedToggle := Theme.Add(this.MainGui, "Text", "x" this.GuiXMargin " y" (specialOpsSpeedRowY + 33),
             I18n.T("「启用/禁用开局自动二倍速」快捷键"))
         editSpecialOpsSpeedToggle := Theme.Add(this.MainGui, "Edit", "x+20 yp-4 w140 Center -TabStop Uppercase vAutoBeginSpeedSwitch",
-            Config.GetHotkey("AutoBeginSpeedSwitch"))
+            this._Draft.GetHotkey("AutoBeginSpeedSwitch"))
         StatusBarHints.Register(txtSpecialOpsSpeedToggle, "按下后切换开局自动二倍速的启用/禁用")
         StatusBarHints.Register(editSpecialOpsSpeedToggle, "按下后切换开局自动二倍速的启用/禁用")
         this.SpecialOpsControls.Push(txtSpecialOpsSpeedToggle)
@@ -641,7 +636,7 @@ class GuiManager {
         ddLanguage := Theme.Add(this.MainGui, "DropDownList", "x+10 yp-3 w140 vLanguage", this._BuildLanguageLabels())
         ddLanguage.OnEvent("Change", (*) => this.TrackChange("Language"))
         StatusBarHints.Register(ddLanguage, "修改AFA的界面语言")
-        this.MainGui["Language"].Value := this._LanguageToIndex(Config.GetImportant("Language"))
+        this.MainGui["Language"].Value := this._LanguageToIndex(this._Draft.GetImportant("Language"))
         this.GeneralControls.Push(txtLanguage)
         this.GeneralControls.Push(ddLanguage)
 
@@ -658,7 +653,7 @@ class GuiManager {
         for label in themeLabels
             themeWidth := Max(themeWidth, Metrics.TextWidth(label) + 36)
         ddTheme := Theme.Add(this.MainGui, "DropDownList", "x+12 yp-3 w" themeWidth " vThemeMode", themeLabels)
-        ddTheme.Value := this._ThemeToIndex(Config.GetImportant("ThemeMode"))
+        ddTheme.Value := this._ThemeToIndex(this._Draft.GetImportant("ThemeMode"))
         ddTheme.OnEvent("Change", (*) => this.TrackChange("ThemeMode"))
         StatusBarHints.Register(ddTheme, "修改AFA的界面主题")
         this.DisplayControls.Push(txtTheme, ddTheme)
@@ -676,21 +671,21 @@ class GuiManager {
         checkboxAutoExit := Theme.Add(this.MainGui, "Checkbox", "xs y+12 h24 vAutoExit", I18n.T(" 随游戏进程关闭自动退出（强烈建议开启）"))
         checkboxAutoExit.OnEvent("Click", (*) => this.TrackChange("AutoExit"))
         StatusBarHints.Register(checkboxAutoExit, "切换是否在所有游戏进程退出时自动关闭AFA")
-        this.MainGui["AutoExit"].Value := Config.GetImportant("AutoExit")
+        this.MainGui["AutoExit"].Value := this._Draft.GetImportant("AutoExit")
         this.LaunchControls.Push(checkboxAutoExit)
 
         ; 自动打开设置
         checkboxAutoOpenSettings := Theme.Add(this.MainGui, "Checkbox", "xs y+10 h24 vAutoOpenSettings", I18n.T(" 启动时打开设置窗口"))
         checkboxAutoOpenSettings.OnEvent("Click", (*) => this.TrackChange("AutoOpenSettings"))
         StatusBarHints.Register(checkboxAutoOpenSettings, "切换启动AFA后是否打开设置窗口")
-        this.MainGui["AutoOpenSettings"].Value := Config.GetImportant("AutoOpenSettings")
+        this.MainGui["AutoOpenSettings"].Value := this._Draft.GetImportant("AutoOpenSettings")
         this.LaunchControls.Push(checkboxAutoOpenSettings)
 
         ; 关闭窗口时退出
         checkboxExitOnWindowClose := Theme.Add(this.MainGui, "Checkbox", "xs y+10 h24 vExitOnWindowClose", I18n.T(" 点击关闭窗口按钮时退出AFA"))
         checkboxExitOnWindowClose.OnEvent("Click", (*) => this.TrackChange("ExitOnWindowClose"))
         StatusBarHints.Register(checkboxExitOnWindowClose, "切换点击右上角 ✗ 是否直接退出AFA")
-        this.MainGui["ExitOnWindowClose"].Value := Config.GetImportant("ExitOnWindowClose")
+        this.MainGui["ExitOnWindowClose"].Value := this._Draft.GetImportant("ExitOnWindowClose")
         this.LaunchControls.Push(checkboxExitOnWindowClose)
 
         ; 默认启动卫戍协议方案
@@ -698,14 +693,14 @@ class GuiManager {
             I18n.T(" 默认启动卫戍协议方案"))
         checkboxDefaultStrongHoldProtocol.OnEvent("Click", (*) => this.TrackChange("DefaultStrongHoldProtocol"))
         StatusBarHints.Register(checkboxDefaultStrongHoldProtocol, "切换启动AFA后是否直接切换到「卫戍协议」方案")
-        this.MainGui["DefaultStrongHoldProtocol"].Value := Config.GetImportant("DefaultStrongHoldProtocol")
+        this.MainGui["DefaultStrongHoldProtocol"].Value := this._Draft.GetImportant("DefaultStrongHoldProtocol")
         this.LaunchControls.Push(checkboxDefaultStrongHoldProtocol)
 
         ; 启动AFA时自动启动下方路径游戏
         checkboxAutoRunGame := Theme.Add(this.MainGui, "Checkbox", "xs y+10 h24 vAutoRunGame", I18n.T(" 启动AFA时同时启动明日方舟"))
         checkboxAutoRunGame.OnEvent("Click", (*) => this.TrackChange("AutoRunGame"))
         StatusBarHints.Register(checkboxAutoRunGame, "启动AFA时自动启动下方路径的明日方舟")
-        this.MainGui["AutoRunGame"].Value := Config.GetImportant("AutoRunGame")
+        this.MainGui["AutoRunGame"].Value := this._Draft.GetImportant("AutoRunGame")
         this.LaunchControls.Push(checkboxAutoRunGame)
 
         ; 识别游戏路径
@@ -731,7 +726,7 @@ class GuiManager {
         Theme.Destroy(probeGui)
         gamePathLabelW := Min(Max(gamePathLabelW, gamePathLabelZhW), gamePathLabelZhW + 29)
         txtGamePath := Theme.Add(this.MainGui, "Text", "x" (160 + gamePathLabelZhW - gamePathLabelW) " y+10 w" gamePathLabelW " Right h24", I18n.T(" 随AFA启动游戏路径: "))
-        editGamePath := Theme.Add(this.MainGui, "Edit", "x" (170 + gamePathLabelZhW) " yp-2 w403 h20 vGamePath -Multi +0x1", Config.GetImportant(
+        editGamePath := Theme.Add(this.MainGui, "Edit", "x" (170 + gamePathLabelZhW) " yp-2 w403 h20 vGamePath -Multi +0x1", this._Draft.GetImportant(
             "GamePath"))
         editGamePath.OnEvent("Change", (*) => this.TrackChange("GamePath"))
         StatusBarHints.Register(editGamePath, "随AFA启动的游戏路径，可手动输入，或点击「识别游戏路径」自动填入")
@@ -742,7 +737,7 @@ class GuiManager {
         checkboxAutoStartWithGame := Theme.Add(this.MainGui, "Checkbox", "xs y+10 h24 vAutoStartWithGame", I18n.T(" 启动明日方舟时自动启动AFA（以下路径均可触发）"))
         checkboxAutoStartWithGame.OnEvent("Click", (*) => this.TrackChange("AutoStartWithGame"))
         StatusBarHints.Register(checkboxAutoStartWithGame, "启动任意区服明日方舟时自动启动AFA（需要管理员权限的计划任务）")
-        this.MainGui["AutoStartWithGame"].Value := Config.GetImportant("AutoStartWithGame")
+        this.MainGui["AutoStartWithGame"].Value := this._Draft.GetImportant("AutoStartWithGame")
         this.LaunchControls.Push(checkboxAutoStartWithGame)
 
         ; 已识别区服路径总览（只读 Edit，便于用户选择复制到上方 GamePath 输入框）
@@ -767,7 +762,7 @@ class GuiManager {
         dropdownUpdateChannel := Theme.Add(this.MainGui, "DropDownList", "x+10 yp-2 w120 vUpdateChannel AltSubmit", [I18n.T("正式版"), I18n.T("测试版")])
         dropdownUpdateChannel.OnEvent("Change", (*) => this.TrackChange("UpdateChannel"))
         StatusBarHints.Register(dropdownUpdateChannel, "正式版较稳定，可能有少量BUG；测试版新功能更多，BUG可能也更多")
-        dropdownUpdateChannel.Value := Config.GetImportant("UpdateChannel")
+        dropdownUpdateChannel.Value := this._Draft.GetImportant("UpdateChannel")
         this.UpdateControls.Push(txtUpdateChannel)
         this.UpdateControls.Push(dropdownUpdateChannel)
 
@@ -778,7 +773,7 @@ class GuiManager {
         StatusBarHints.Register(dropdownUpdateSource, "国内建议选择国内源；海外建议使用GitHub")
         ; 选择国内源时自动灰掉 GitHub Token 行
         dropdownUpdateSource.OnEvent("Change", (*) => this._OnUpdateSourceChange())
-        dropdownUpdateSource.Value := Config.GetImportant("UpdateSource")
+        dropdownUpdateSource.Value := this._Draft.GetImportant("UpdateSource")
         this.UpdateControls.Push(txtUpdateSource)
         this.UpdateControls.Push(dropdownUpdateSource)
 
@@ -786,7 +781,7 @@ class GuiManager {
         checkboxAutoUpdate := Theme.Add(this.MainGui, "Checkbox", "xs y+10 h24 vAutoUpdate", I18n.T(" 自动检查更新"))
         checkboxAutoUpdate.OnEvent("Click", (*) => this.TrackChange("AutoUpdate"))
         StatusBarHints.Register(checkboxAutoUpdate, "AFA启动后自动检查更新")
-        this.MainGui["AutoUpdate"].Value := Config.GetImportant("AutoUpdate")
+        this.MainGui["AutoUpdate"].Value := this._Draft.GetImportant("AutoUpdate")
         this.UpdateControls.Push(checkboxAutoUpdate)
 
         ; 手动检查更新
@@ -803,10 +798,10 @@ class GuiManager {
         checkboxUseGitHubToken := Theme.Add(this.MainGui, "Checkbox", "xs y+10 h24 vUseGitHubToken", I18n.T(" 使用GitHub Token: "))
         checkboxUseGitHubToken.OnEvent("Click", (*) => this.TrackChange("UseGitHubToken"))
         StatusBarHints.Register(checkboxUseGitHubToken, "使用 GitHub Token，仅在使用 GitHub 源且 API 配额超限时填入并开启")
-        this.MainGui["UseGitHubToken"].Value := Config.GetImportant("UseGitHubToken")
+        this.MainGui["UseGitHubToken"].Value := this._Draft.GetImportant("UseGitHubToken")
         checkboxUseGitHubToken.OnEvent("Click", (*) => this.SetEditDisabled(editGithubToken, checkboxUseGitHubToken.Value
         ))
-        editGithubToken := Theme.Add(this.MainGui, "Edit", "x+10 yp+2 w382 h20 vGitHubToken Password -Multi +0x1", Config.GetImportant(
+        editGithubToken := Theme.Add(this.MainGui, "Edit", "x+10 yp+2 w382 h20 vGitHubToken Password -Multi +0x1", this._Draft.GetImportant(
             "GitHubToken"))
         editGithubToken.OnEvent("Change", (*) => this.TrackChange("GitHubToken"))
         StatusBarHints.Register(editGithubToken, "使用 GitHub Token，仅在使用 GitHub 源且 API 配额超限时填入并开启")
@@ -817,8 +812,8 @@ class GuiManager {
         this.UpdateControls.Push(this.HintGithubToken)
 
         ; 标签页设置（Hidden 表单变量，须置于布局链之外，否则破坏"自定义"左列 y 定位）
-        Theme.Add(this.MainGui, "Edit", "Hidden vTabOrder", Config.GetImportant("TabOrder"))
-        Theme.Add(this.MainGui, "Edit", "Hidden vHiddenTabs", Config.GetImportant("HiddenTabs"))
+        Theme.Add(this.MainGui, "Edit", "Hidden vTabOrder", this._Draft.GetImportant("TabOrder"))
+        Theme.Add(this.MainGui, "Edit", "Hidden vHiddenTabs", this._Draft.GetImportant("HiddenTabs"))
 
         ; 分类"自定义"
         sepCustom := Theme.Add(this.MainGui, "Text", "x160 y48 w530 h1 BackgroundBorder Center Section")
@@ -829,18 +824,18 @@ class GuiManager {
 
         ; 点击延迟设置
         txtClickDelay := Theme.Add(this.MainGui, "Text", "xs y+10 Section", I18n.T("点击延迟"))
-        this.ClickDelay := Theme.Add(this.MainGui, "Edit", "x+15 y+-18 w120 h21 vClickDelay Number", Config.GetCustom(
+        this.ClickDelay := Theme.Add(this.MainGui, "Edit", "x+15 y+-18 w120 h21 vClickDelay Number", this._Draft.GetCustom(
             "ClickDelay"))
         this.ClickDelay.OnEvent("Change", (*) => this.TrackChange("ClickDelay"))
         StatusBarHints.Register(this.ClickDelay, "从选中到按下【技能】【撤退】，卫戍协议【出售/销毁】的间隔（毫秒），太短会点击失灵")
-        updownClickDelay := Theme.Add(this.MainGui, "UpDown", , Config.GetCustom("ClickDelay"))
+        updownClickDelay := Theme.Add(this.MainGui, "UpDown", , this._Draft.GetCustom("ClickDelay"))
         this.CustomControls.Push(txtClickDelay)
         this.CustomControls.Push(this.ClickDelay)
         this.CustomControls.Push(updownClickDelay)
 
         ; 启用/禁用热键快捷键
         txtSwitchHotkey := Theme.Add(this.MainGui, "Text", "xs y+16 Right +0x200", I18n.T("「启用/禁用热键」快捷键"))
-        this.SwitchHotkey := Theme.Add(this.MainGui, "Edit", "x+10 yp-4 w140 Center -TabStop Uppercase vSwitchHotkey", Config.GetCustom(
+        this.SwitchHotkey := Theme.Add(this.MainGui, "Edit", "x+10 yp-4 w140 Center -TabStop Uppercase vSwitchHotkey", this._Draft.GetCustom(
             "SwitchHotkey"))
         StatusBarHints.Register(this.SwitchHotkey, "「启用/禁用热键」的快捷键：点击输入框修改，BACKSPACE/DELETE 清除")
         this.CustomControls.Push(txtSwitchHotkey)
@@ -849,14 +844,14 @@ class GuiManager {
         planItem := HotkeySchema.GetItem("TogglePlan")
         txtTogglePlan := Theme.Add(this.MainGui, "Text", "xs y+16 Right +0x200", I18n.T(planItem.nameKey))
         editTogglePlan := Theme.Add(this.MainGui, "Edit", "x+10 yp-4 w140 Center -TabStop Uppercase vTogglePlan",
-            KeyFormat.VirtualNewkeyFormat(Config.GetHotkey("TogglePlan")))
+            KeyFormat.VirtualNewkeyFormat(this._Draft.GetHotkey("TogglePlan")))
         StatusBarHints.Register(editTogglePlan, planItem.descKey)
         this.CustomControls.Push(txtTogglePlan)
         this.CustomControls.Push(editTogglePlan)
 
         ; 过帧档位1延迟
         txtFrameSkip1 := Theme.Add(this.MainGui, "Text", "xs y+16 Section", I18n.T("过帧档位1"))
-        editFrameSkip1 := Theme.Add(this.MainGui, "Edit", "x+15 yp-2 w120 h21 vFrameSkip16msDelay Number", Config.GetCustom(
+        editFrameSkip1 := Theme.Add(this.MainGui, "Edit", "x+15 yp-2 w120 h21 vFrameSkip16msDelay Number", this._Draft.GetCustom(
             "FrameSkip16msDelay"))
         editFrameSkip1.OnEvent("Change", (*) => this.TrackChange("FrameSkip16msDelay"))
         StatusBarHints.Register(editFrameSkip1, "前进设定的等待时长（毫秒）")
@@ -865,7 +860,7 @@ class GuiManager {
 
         ; 过帧档位2延迟
         txtFrameSkip2 := Theme.Add(this.MainGui, "Text", "xs y+10", I18n.T("过帧档位2"))
-        editFrameSkip2 := Theme.Add(this.MainGui, "Edit", "x+15 yp-2 w120 h21 vFrameSkip33msDelay Number", Config.GetCustom(
+        editFrameSkip2 := Theme.Add(this.MainGui, "Edit", "x+15 yp-2 w120 h21 vFrameSkip33msDelay Number", this._Draft.GetCustom(
             "FrameSkip33msDelay"))
         editFrameSkip2.OnEvent("Change", (*) => this.TrackChange("FrameSkip33msDelay"))
         StatusBarHints.Register(editFrameSkip2, "前进设定的等待时长（毫秒）")
@@ -874,7 +869,7 @@ class GuiManager {
 
         ; 过帧档位3延迟
         txtFrameSkip3 := Theme.Add(this.MainGui, "Text", "xs y+10", I18n.T("过帧档位3"))
-        editFrameSkip3 := Theme.Add(this.MainGui, "Edit", "x+15 yp-2 w120 h21 vFrameSkip166msDelay Number", Config.GetCustom(
+        editFrameSkip3 := Theme.Add(this.MainGui, "Edit", "x+15 yp-2 w120 h21 vFrameSkip166msDelay Number", this._Draft.GetCustom(
             "FrameSkip166msDelay"))
         editFrameSkip3.OnEvent("Change", (*) => this.TrackChange("FrameSkip166msDelay"))
         StatusBarHints.Register(editFrameSkip3, "前进设定的等待时长（毫秒）")
@@ -885,7 +880,7 @@ class GuiManager {
         checkboxHoverOperate := Theme.Add(this.MainGui, "Checkbox", "xs y+14 w" Max(290, Metrics.TextWidth(I18n.T("游戏窗口未激活时允许鼠标悬停在窗口上触发热键")) + 24) " h24 vHoverOperate", I18n.T("游戏窗口未激活时允许鼠标悬停在窗口上触发热键"))
         checkboxHoverOperate.OnEvent("Click", (*) => this._OnHoverOperateClick(checkboxHoverOperate))
         StatusBarHints.Register(checkboxHoverOperate, "游戏窗口未激活时，鼠标悬停在窗口上也能触发键盘热键（可能导致切出游戏窗口后仍然误触发热键）")
-        this.MainGui["HoverOperate"].Value := Config.GetCustom("HoverOperate")
+        this.MainGui["HoverOperate"].Value := this._Draft.GetCustom("HoverOperate")
         this.CustomControls.Push(checkboxHoverOperate)
 
         ; 标签页可见性与顺序
@@ -946,7 +941,7 @@ class GuiManager {
         chkDebug := Theme.Add(this.MainGui, "Checkbox", "xs y+16 h24 vDebugEnabled", I18n.T(" 显示调试日志控制台"))
         chkDebug.OnEvent("Click", (*) => this.TrackChange("DebugEnabled"))
         StatusBarHints.Register(chkDebug, "打开「AFA 调试日志」窗口，实时查看运行日志")
-        this.MainGui["DebugEnabled"].Value := Config.GetImportant("DebugEnabled")
+        this.MainGui["DebugEnabled"].Value := this._Draft.GetImportant("DebugEnabled")
         this.LogControls.Push(chkDebug)
 
         ; 分类"关于"
@@ -1016,10 +1011,10 @@ class GuiManager {
         this.NotOtherControls.Push(this.BtnDefaultHotkeys)
 
         this.BtnSave := Theme.Add(this.MainGui, "Button", "x" BtnX_Save " yp w" this.BtnW " h32 Default Disabled", I18n.T("保存并关闭"))
-        this.BtnSave.OnEvent("Click", (*) => EventBus.Publish("SettingsSaveRequested"))
+        this.BtnSave.OnEvent("Click", (*) => EventBus.Publish("SettingsSaveRequested", {draft: this.GetDraft().Clone()}))
         StatusBarHints.Register(this.BtnSave, "保存全部修改并关闭设置窗口")
         this.BtnApply := Theme.Add(this.MainGui, "Button", "x" BtnX_Apply " yp w" this.BtnW " h32 Default Disabled", I18n.T("应用设置"))
-        this.BtnApply.OnEvent("Click", (*) => EventBus.Publish("SettingsApplyRequested"))
+        this.BtnApply.OnEvent("Click", (*) => EventBus.Publish("SettingsApplyRequested", {draft: this.GetDraft().Clone()}))
         StatusBarHints.Register(this.BtnApply, "保存全部修改并立即生效（窗口不关闭）")
         this.BtnCancel := Theme.Add(this.MainGui, "Button", "x" BtnX_Cancel " yp w" this.BtnW " h32", I18n.T("取消"))
         this.BtnCancel.OnEvent("Click", (*) => EventBus.Publish("SettingsCancelRequested"))
@@ -1036,9 +1031,26 @@ class GuiManager {
         StatusBarHints.Init(this.MainGui)
     }
 
-    ; 内部：更新热键控件值（从配置）
-    static _UpdateHotkeyControlsFromConfig() {
-        for key, value in Config.AllHotkeys {
+    ; 窗口当前持有的设置草稿；没有会话时从已提交配置重新派生
+    static GetDraft() {
+        if !IsObject(this._Draft)
+            this._Draft := SettingsService.CreateDraft()
+        return this._Draft
+    }
+
+    ; 内部：用草稿刷新全部可编辑控件
+    static _LoadDraftIntoControls() {
+        this._UpdateHotkeyControlsFromDraft()
+        this._UpdateImportantControlsFromDraft()
+        this._UpdateCustomControlsFromDraft()
+        this._RefreshCustomHotkeyRows()
+        this._RefreshServerPathsText()
+        this._RefreshRunningClientsText()
+    }
+
+    ; 内部：更新热键控件值（从草稿）
+    static _UpdateHotkeyControlsFromDraft() {
+        for key, value in this.GetDraft().GetHotkeys() {
             try {
                 value := KeyFormat.VirtualNewkeyFormat(value)
                 this.MainGui[key].Value := value
@@ -1070,10 +1082,10 @@ class GuiManager {
         this.CustomRows.Push({Label: label, Edit: edit, Gear: gear})
     }
 
-    ; 从 Config 工作副本刷新全部自定义行（显隐、名称标签、绑定值、新增按钮可用态）
+    ; 从草稿刷新全部自定义行（显隐、名称标签、绑定值、新增按钮可用态）
     ; 行显隐须受当前标签页门控，否则切页时会被 _HideAllControls 之后重新显示（控件串页）
     static _RefreshCustomHotkeyRows() {
-        entries := Config.AllCustomHotkeys
+        entries := this.GetDraft().GetCustomHotkeys()
         count := entries.Length
         showRows := this.CurrentTab = "customKeys"
         for i, row in this.CustomRows {
@@ -1090,7 +1102,7 @@ class GuiManager {
         try this.MainGui["BtnAddCustom"].Enabled := count < Constants.CustomHotkeyMax
     }
 
-    ; 内部：从 Config 刷新全部自定义行（显隐、名称标签、绑定值、新增按钮可用态）
+    ; 内部：从草稿刷新全部自定义行（显隐、名称标签、绑定值、新增按钮可用态）
     static RefreshCustomHotkeyRows() {
         this._RefreshCustomHotkeyRows()
     }
@@ -1099,7 +1111,7 @@ class GuiManager {
     static RefreshCustomRow(index) {
         if index < 1 || index > this.CustomRows.Length
             return
-        entries := Config.AllCustomHotkeys
+        entries := this.GetDraft().GetCustomHotkeys()
         if index > entries.Length
             return
         name := Trim(entries[index].Name)
@@ -1108,16 +1120,17 @@ class GuiManager {
 
     ; 点击"新增按键"
     static _OnAddCustomHotkey() {
-        if Config.CustomHotkeyCount() >= Constants.CustomHotkeyMax {
+        draft := this.GetDraft()
+        if draft.CustomHotkeyCount() >= Constants.CustomHotkeyMax {
             MessageBox.Info(I18n.T("最多可添加 {1} 个自定义按键", Constants.CustomHotkeyMax), I18n.T("提示"))
             return
         }
         CustomKeyEditor.Close()   ; 行集合变化前先关编辑窗口
-        Config.AddCustomHotkey()
+        draft.AddCustomHotkey()
         this._RefreshCustomHotkeyRows()
         this.TrackCustomHotkeysChange()
         this.RefreshHotkeyConflicts()
-        Logger.Info("Gui", "新增自定义按键，总数=" Config.CustomHotkeyCount())
+        Logger.Info("Gui", "新增自定义按键，总数=" draft.CustomHotkeyCount())
     }
 
     ; 点击某行的齿轮（单编辑窗口：未保存修改丢弃，直接切换目标行；删除功能在编辑窗口内）
@@ -1125,79 +1138,51 @@ class GuiManager {
         CustomKeyEditor.Open(index)
     }
 
-    ; 快照深拷贝（自定义按键工作副本 → 字符串对象数组）
-    static _CloneCustomHotkeys(entries) {
-        result := []
-        for entry in entries
-            result.Push({Key: entry.Key, Name: entry.Name, Func: entry.Func, Arg: entry.Arg, Type: entry.Type})
-        return result
-    }
-
-    ; 自定义按键工作副本与快照逐行对比
-    static _CustomHotkeysEqual(a, b) {
-        if a.Length != b.Length
-            return false
-        loop a.Length {
-            if a[A_Index].Key != b[A_Index].Key
-                || a[A_Index].Name != b[A_Index].Name
-                || a[A_Index].Func != b[A_Index].Func
-                || a[A_Index].Arg != b[A_Index].Arg
-                || a[A_Index].Type != b[A_Index].Type
-                return false
-        }
-        return true
-    }
-
     ; 自定义按键变更后的脏值评估（绑定改键/编辑窗口保存/增删行后调用）
     static TrackCustomHotkeysChange() {
-        if !this._CustomHotkeysEqual(Config.AllCustomHotkeys, this._InitialCustomHotkeys) {
-            this.SetIsModifiedTrue()
-            return
-        }
-        ; 该控件值已恢复初始，再确认是否所有控件都回到快照
-        if this._AllControlsMatchSnapshot()
-            this.SetIsModifiedFalse()
+        this._ReevaluateModifiedState()
     }
 
     ; 冲突检测投影：Array<{Index, Key, Type}>
     static _ProjectCustomHotkeys() {
         result := []
-        for i, entry in Config.AllCustomHotkeys
+        for i, entry in this.GetDraft().GetCustomHotkeys()
             result.Push({Index: i, Key: entry.Key, Type: entry.Type})
         return result
     }
 
-    ; 内部：更新其他控件值（从配置）
-    static _UpdateImportantControlsFromConfig() {
+    ; 内部：更新其他控件值（从草稿）
+    static _UpdateImportantControlsFromDraft() {
+        draft := this.GetDraft()
         tabSettingsChanged := false
         try {
             tabSettingsChanged := (
-                this.MainGui["TabOrder"].Value != Config.GetImportant("TabOrder")
-                || this.MainGui["HiddenTabs"].Value != Config.GetImportant("HiddenTabs")
+                this.MainGui["TabOrder"].Value != draft.GetImportant("TabOrder")
+                || this.MainGui["HiddenTabs"].Value != draft.GetImportant("HiddenTabs")
             )
         }
-        for key, value in Config.AllImportant {
+        for key, value in draft.GetImportantSettings() {
             try {
                 if (key = "Frame") {
-                    this.MainGui[key].Value := this._FrameTextToIndex(Config.GetImportant("Frame"))
+                    this.MainGui[key].Value := this._FrameTextToIndex(value)
                 } else if (key = "ThemeMode") {
-                    this.MainGui[key].Value := this._ThemeToIndex(Config.GetImportant("ThemeMode"))
+                    this.MainGui[key].Value := this._ThemeToIndex(value)
                 } else if (key = "Language") {
-                    this.MainGui[key].Value := this._LanguageToIndex(Config.GetImportant("Language"))
+                    this.MainGui[key].Value := this._LanguageToIndex(value)
                 } else {
                     this.MainGui[key].Value := value
                 }
             }
         }
         if tabSettingsChanged {
-            this.LoadTabSettingsFromConfig()
+            this.LoadTabSettingsFromDraft()
             this.ApplyTabSettings()
         }
     }
 
-    ; 内部：更新其他控件值（从配置）
-    static _UpdateCustomControlsFromConfig() {
-        for key, value in Config.AllCustom {
+    ; 内部：更新其他控件值（从草稿）
+    static _UpdateCustomControlsFromDraft() {
+        for key, value in this.GetDraft().GetCustomSettings() {
             try {
                 value := KeyFormat.VirtualNewkeyFormat(value)
                 this.MainGui[key].Value := value
@@ -1236,9 +1221,9 @@ class GuiManager {
         if (this._EventsSubscribed)
             return
         this._EventsSubscribed := true
-        EventBus.Subscribe("GuiUpdateHotkeyControls", (*) => this._UpdateHotkeyControlsFromConfig())
-        EventBus.Subscribe("GuiUpdateImportantControls", (*) => this._UpdateImportantControlsFromConfig())
-        EventBus.Subscribe("GuiUpdateCustomControls", (*) => this._UpdateCustomControlsFromConfig())
+        EventBus.Subscribe("GuiUpdateHotkeyControls", (*) => this._UpdateHotkeyControlsFromDraft())
+        EventBus.Subscribe("GuiUpdateImportantControls", (*) => this._UpdateImportantControlsFromDraft())
+        EventBus.Subscribe("GuiUpdateCustomControls", (*) => this._UpdateCustomControlsFromDraft())
         EventBus.Subscribe("HotkeyBindingsChanged", (*) => this.RefreshHotkeyConflicts())
         EventBus.Subscribe("KeyBindFocusCancel", (*) => this.FocusCancelButton())
         EventBus.Subscribe("GuiHideStopHook", HandleGuiHideStopHook)
@@ -1248,13 +1233,13 @@ class GuiManager {
         EventBus.Subscribe("HotkeyStateChanged", (data) => this._OnHotkeyStateChanged(data))
         EventBus.Subscribe("HotkeyGroupChanged", (data) => this._OnHotkeyGroupChanged(data))
         EventBus.Subscribe("SwitchKeyChanged", (data) => this._OnSwitchKeyChanged(data))
-        EventBus.Subscribe("SettingsSaved", (*) => this._OnSettingsSaved())
-        EventBus.Subscribe("SettingsApplied", (*) => this._OnSettingsApplied())
+        EventBus.Subscribe("SettingsSaved", (data) => this._OnSettingsSaved(data))
+        EventBus.Subscribe("SettingsApplied", (data) => this._OnSettingsApplied(data))
         EventBus.Subscribe("SettingsCancelled", (*) => this._OnSettingsCancelled())
         EventBus.Subscribe("SettingsReset", (*) => this._OnSettingsReset())
         EventBus.Subscribe("SettingsChanged", (data) => this._OnSettingsChanged(data))
+        EventBus.Subscribe("AutoBeginToggleCompleted", (data) => this._OnAutoBeginToggleCompleted(data))
         EventBus.Subscribe("GamePathDetected", (data) => this._OnGamePathDetected(data))
-        EventBus.Subscribe("SettingsViewRefreshRequested", (data) => this._OnSettingsViewRefreshRequested(data))
         EventBus.Subscribe("ConsoleOpened", (*) => this._OnConsoleOpened())
         EventBus.Subscribe("ChangelogAvailable", (*) => this._OnChangelogAvailable())
         EventBus.Subscribe("LocaleChanged", (data) => this._OnLocaleChanged(data))
@@ -1347,117 +1332,153 @@ class GuiManager {
     }
 
     ; 处理设置保存
-    static _OnSettingsSaved() {
+    static _OnSettingsSaved(data) {
+        this._Draft := SettingsDraft.FromCommitted(data.committed)
         if (this._LanguageChanged) {
             this._LanguageChanged := false
             this.Hide()
             this.Rebuild()
-            ; 重建窗口后须复位脏状态并重建快照，否则重开窗口误报未保存
-            this.SetIsModifiedFalse()
-            this.CaptureInitialSnapshot()
+            this._ReevaluateModifiedState()
             this.Hide()
             return
         }
+        this._LoadDraftIntoControls()
         this.CommitTabSettings()
-        this.SetIsModifiedFalse()
-        this.CaptureInitialSnapshot()
-        ; 清理无效路径只改内存工作副本，两个游戏路径控件都要回读
-        this._RefreshGamePathControls()
+        this._ReevaluateModifiedState()
         this.Hide()
     }
 
     ; 处理设置应用
-    static _OnSettingsApplied() {
+    static _OnSettingsApplied(data) {
+        this._Draft := SettingsDraft.FromCommitted(data.committed)
         if (this._LanguageChanged) {
             this._LanguageChanged := false
             this.Rebuild()
-            ; 同上
-            this.SetIsModifiedFalse()
-            this.CaptureInitialSnapshot()
+            this.Show()
             return
         }
+        this._LoadDraftIntoControls()
         this.CommitTabSettings()
-        this.SetIsModifiedFalse()
-        ; 仅把热键与 SwitchHotkey 的初始快照更新为已保存的默认值
-        this.CaptureInitialSnapshot()
-        ; 同 _OnSettingsSaved：应用后两个游戏路径控件回读
-        this._RefreshGamePathControls()
+        this._ReevaluateModifiedState()
     }
 
     ; 处理设置取消
     static _OnSettingsCancelled() {
-        this._UpdateHotkeyControlsFromConfig()
-        this._UpdateImportantControlsFromConfig()
-        this._UpdateCustomControlsFromConfig()
-        this._RefreshCustomHotkeyRows()
-        this.SetIsModifiedFalse()
-        this.CaptureInitialSnapshot()
+        this._Draft := SettingsService.CreateDraft()
+        this._LoadDraftIntoControls()
+        this._ReevaluateModifiedState()
         this.Hide()
     }
 
     ; 处理按键重置
     static _OnSettingsReset() {
-        this._UpdateHotkeyControlsFromConfig()
-        this._UpdateCustomControlsFromConfig()
+        draft := this.GetDraft()
+        committed := SettingsService.GetCommitted()
+        for key, value in committed.GetHotkeys()
+            draft.SetHotkey(key, value)
+        draft.SetCustom("SwitchHotkey", committed.GetCustom("SwitchHotkey"))
+        this._UpdateHotkeyControlsFromDraft()
+        this._UpdateCustomControlsFromDraft()
         this._RefreshCustomHotkeyRows()
-        ; 仅把热键与 SwitchHotkey 的初始快照更新为已保存的默认值
-        for key in Config.AllHotkeys {
-            try this._InitialValues[key] := this.MainGui[key].Value
-        }
-        try this._InitialValues["SwitchHotkey"] := this.MainGui["SwitchHotkey"].Value
-        ; 重新评估脏状态：若还有其他未保存的非热键修改，保持 IsModified=true
-        this.TrackChange("SwitchHotkey")
+        this._ReevaluateModifiedState()
     }
 
     ; 处理单键设置变更
     static _OnSettingsChanged(data) {
+        if !IsObject(this._Draft)
+            return
         try {
-            this._ApplySettingsChanged(data)
-            this._SyncInitialValue(data.key)
+            if this._IsDirtyPathField(data)
+                this._RefreshServerPathsText()
+            else
+                this._ApplySettingsChanged(data)
+        } catch Error as e {
+            Logger.Warn("Gui", "同步单键设置变更失败：" e.Message)
         }
+        this._ReevaluateModifiedState()
     }
 
-    ; 内部：把变更值写回对应控件
+    ; 单键写入前该路径字段是否已有未保存草稿
+    static _IsDirtyPathField(data) {
+        if !RegExMatch(data.key, "^GamePath")
+            return false
+        return !SettingsDraft.ValuesEqual(this._Draft.GetImportant(data.key), data.previousValue)
+    }
+
+    ; 自动开局开关切换完成后由界面显示托盘反馈
+    static _OnAutoBeginToggleCompleted(data) {
+        if (!data.success)
+            return
+        isSpeed := (data.key = "AutoBeginSpeed")
+        messageKey := ""
+        if (data.value = "1")
+            messageKey := isSpeed ? "已开启开局自动二倍速" : "已开启开局自动暂停"
+        else
+            messageKey := isSpeed ? "已关闭开局自动二倍速" : "已关闭开局自动暂停"
+        HideTrayTip()
+        SetTimer HideTrayTip, 0
+        ShowTrayTip(I18n.T(messageKey), "AFA", "Mute")
+        SetTimer HideTrayTip, -3000
+    }
+
+    ; 内部：按草稿与当前已提交配置的真实差异刷新脏状态
+    static _ReevaluateModifiedState() {
+        if (!IsObject(this._Draft)) {
+            this.SetIsModifiedFalse()
+            return
+        }
+        if (this._Draft.HasUnsavedChanges(SettingsService.GetCommitted()))
+            this.SetIsModifiedTrue()
+        else
+            this.SetIsModifiedFalse()
+    }
+
+    ; 内部：把已提交的单键变更写回草稿与对应控件
     static _ApplySettingsChanged(data) {
-        if (data.key = "Frame") {
+        draft := this._Draft
+        key := data.key
+        if draft.AllHotkeys.Has(key)
+            draft.SetHotkey(key, data.value)
+        else if draft.AllCustom.Has(key)
+            draft.SetCustom(key, data.value)
+        else if draft.AllImportant.Has(key)
+            draft.SetImportant(key, data.value)
+
+        if (key = "Frame" || key = "Frame155") {
             this.MainGui["Frame"].Value := this._FrameTextToIndex(data.value)
             return
         }
-        if (data.key = "AutoBeginPause") {
+        if (key = "AutoBeginPause") {
             this.MainGui["AutoBeginPause"].Value := (data.value = "1" || data.value = 1) ? 1 : 0
             return
         }
-        if (data.key = "AutoBeginSpeed") {
+        if (key = "AutoBeginSpeed") {
             this.MainGui["AutoBeginSpeed"].Value := (data.value = "1" || data.value = 1) ? 1 : 0
             return
         }
-        if (data.key = "ThemeMode") {
+        if (key = "ThemeMode") {
             this.MainGui["ThemeMode"].Value := this._ThemeToIndex(data.value)
             return
         }
-        if (data.key = "Language") {
+        if (key = "Language") {
             this.MainGui["Language"].Value := this._LanguageToIndex(data.value)
             return
         }
         value := data.value
-        if (Config.AllHotkeys.Has(data.key) || data.key = "SwitchHotkey")
+        if (draft.AllHotkeys.Has(key) || key = "SwitchHotkey")
             value := KeyFormat.VirtualNewkeyFormat(value)
-        this.MainGui[data.key].Value := value
-    }
-
-    ; 内部：把某键的初始快照对齐到控件当前值（无快照或无控件时跳过）
-    static _SyncInitialValue(key) {
-        if !this._InitialValues.Has(key)
-            return
-        try this._InitialValues[key] := this.MainGui[key].Value
+        try this.MainGui[key].Value := value
+        if RegExMatch(key, "^GamePath")
+            this._RefreshServerPathsText()
     }
 
     ; 生成“已识别区服路径”多行文本
     static _BuildServerPathsText() {
         text := I18n.T("已识别区服路径：")
         found := false
+        source := IsObject(this._Draft) ? this._Draft : SettingsService.GetCommitted()
         for serverId in ServerProfile.Ids() {
-            path := Config.GetImportant("GamePath" serverId)
+            path := source.GetImportant("GamePath" serverId)
             if (path != "") {
                 text .= "`n" serverId ": " path
                 found := true
@@ -1472,12 +1493,6 @@ class GuiManager {
     static _RefreshServerPathsText() {
         if (this.ServerPathsText != "")
             this.ServerPathsText.Value := this._BuildServerPathsText()
-    }
-
-    ; 同步游戏路径控件（清理无效路径只改内存工作副本、不发事件，须主动回读）
-    static _RefreshGamePathControls() {
-        this.SetControlValue("GamePath", Config.GetImportant("GamePath"))
-        this._RefreshServerPathsText()
     }
 
     ; 生成“当前运行客户端”多行文本
@@ -1506,21 +1521,13 @@ class GuiManager {
 
     ; 处理游戏路径检测到事件：仅在 GamePath 为空时填充，避免覆盖用户已有默认启动路径
     static _OnGamePathDetected(data) {
-        if (Config.GetImportant("GamePath") = "") {
+        if (IsObject(this._Draft) && data.path != ""
+            && SettingsService.GetCommitted().GetImportant("GamePath") = ""
+            && this.GetDraft().GetImportant("GamePath") = "") {
             this.SetControlValue("GamePath", data.path)
             this.TrackChange("GamePath")
         }
         this._RefreshServerPathsText()
-    }
-
-    ; 处理设置视图刷新请求
-    static _OnSettingsViewRefreshRequested(data) {
-        this._UpdateHotkeyControlsFromConfig()
-        this._UpdateImportantControlsFromConfig()
-        this._UpdateCustomControlsFromConfig()
-        this._RefreshCustomHotkeyRows()
-        this._RefreshGamePathControls()
-        this._RefreshRunningClientsText()
     }
 
     ; 处理调试控制台打开事件
@@ -1556,13 +1563,14 @@ class GuiManager {
 
     ; 从托盘再次打开正在编辑的窗口时，保留主题预览与现有脏状态
     static Show() {
+        if !IsObject(this._Draft) {
+            this._Draft := SettingsService.CreateDraft()
+            this._LoadDraftIntoControls()
+        }
         Theme.Refresh()
         this.MainGui.Show()
         StatusBarHints.ShowGreetingOnce()  ; 首次打开窗口显示时段问候语（进程内仅一次）
-        if !this.IsModified {
-            this.CaptureInitialSnapshot()
-            this.SetIsModifiedFalse()
-        }
+        this._ReevaluateModifiedState()
         this.RefreshHotkeyConflicts()
         this.BtnSave.Focus()
         if (IsSet(WatchActiveWindow)) {
@@ -1572,8 +1580,10 @@ class GuiManager {
 
     ; 隐藏GUI窗口
     static Hide() {
+        CustomKeyEditor.Close()
         EventBus.Publish("GuiHideStopHook")
         this.MainGui.Hide()
+        this._Draft := ""
         if (IsSet(WatchActiveWindow)) {
             SetTimer WatchActiveWindow, 0
         }
@@ -1666,9 +1676,10 @@ class GuiManager {
 
     ; 重新计算冲突并增量标红冲突输入框，避免全量控件闪烁。
     static RefreshHotkeyConflicts() {
+        draft := this.GetDraft()
         result := HotkeyConflictValidator.FindAll(
-            Config.AllHotkeys,
-            Config.AllCustom,
+            draft.GetHotkeys(),
+            draft.GetCustomSettings(),
             this._ProjectCustomHotkeys()
         )
 
@@ -1693,40 +1704,6 @@ class GuiManager {
         this.UpdateSaveButtonState()
     }
 
-    ; 捕获初始值快照（从当前 GUI 控件值读取）
-    static CaptureInitialSnapshot() {
-        this._InitialValues := Map()
-        for key in Config.AllHotkeys {
-            try {
-                this._InitialValues[key] := this.MainGui[key].Value
-            }
-        }
-        ; Important 设置
-        for key in this.GuiImportantKeys {
-            try {
-                this._InitialValues[key] := this.MainGui[key].Value
-            }
-        }
-        ; Custom 设置
-        try {
-            this._InitialValues["SwitchHotkey"] := this.MainGui["SwitchHotkey"].Value
-        }
-        try {
-            this._InitialValues["ClickDelay"] := this.MainGui["ClickDelay"].Value
-        }
-        for key in this.FrameSkipDelayKeys {
-            try {
-                this._InitialValues[key] := this.MainGui[key].Value
-            }
-        }
-        ; 失焦悬停操作开关
-        try {
-            this._InitialValues["HoverOperate"] := this.MainGui["HoverOperate"].Value
-        }
-        ; 自定义按键
-        this._InitialCustomHotkeys := this._CloneCustomHotkeys(Config.AllCustomHotkeys)
-    }
-
     ; 勾选失焦悬停热键前确认风险
     static _OnHoverOperateClick(ctrl) {
         if (ctrl.Value && !this._HoverOperateWarned) {
@@ -1742,8 +1719,9 @@ class GuiManager {
         this.TrackChange("HoverOperate")
     }
 
-    ; 跟踪控件变更——与初始快照对比，决定按钮启用/禁用
+    ; 跟踪控件变更——写入草稿后按与已提交配置的真实差异决定按钮启用/禁用
     static TrackChange(controlName) {
+        draft := this.GetDraft()
         if RegExMatch(controlName, "^CustomHotkey\d+Key$") {
             this.TrackCustomHotkeysChange()
             return
@@ -1753,67 +1731,24 @@ class GuiManager {
         } catch {
             return
         }
-        if (Config.AllImportant.Has(controlName)) {
+        if (draft.AllImportant.Has(controlName)) {
             if (controlName = "Frame")
-                Config.SetImportant("Frame", this._FrameIndexToText(currentValue))
+                draft.SetImportant("Frame", this._FrameIndexToText(currentValue))
             else if (controlName = "ThemeMode") {
                 mode := this.ThemeModes[currentValue]
-                Config.SetImportant("ThemeMode", mode)
+                draft.SetImportant("ThemeMode", mode)
                 Theme.Preview(mode)
             }
             else if (controlName = "Language") {
-                Config.SetImportant("Language", this.LanguageCodes[currentValue])
+                draft.SetImportant("Language", this.LanguageCodes[currentValue])
             }
             else
-                Config.SetImportant(controlName, currentValue)
+                draft.SetImportant(controlName, currentValue)
         }
-        else if (Config.AllCustom.Has(controlName) && controlName != "SwitchHotkey") {
-            Config.SetCustom(controlName, currentValue)
+        else if (draft.AllCustom.Has(controlName) && controlName != "SwitchHotkey") {
+            draft.SetCustom(controlName, currentValue)
         }
-        if (this._InitialValues.Has(controlName) && currentValue == this._InitialValues[controlName]) {
-            if this._AllControlsMatchSnapshot()
-                this.SetIsModifiedFalse()
-        } else {
-            ; 有差异
-            this.SetIsModifiedTrue()
-        }
-    }
-
-    ; 所有控件（热键/重要/自定义/自定义按键）是否与初始快照一致
-    static _AllControlsMatchSnapshot() {
-        for key in Config.AllHotkeys {
-            try {
-                if (this.MainGui[key].Value != this._InitialValues[key])
-                    return false
-            }
-        }
-        for key in this.GuiImportantKeys {
-            try {
-                if (this.MainGui[key].Value != this._InitialValues[key])
-                    return false
-            }
-        }
-        try {
-            if (this.MainGui["SwitchHotkey"].Value != this._InitialValues["SwitchHotkey"])
-                return false
-        }
-        try {
-            if (this.MainGui["ClickDelay"].Value != this._InitialValues["ClickDelay"])
-                return false
-        }
-        for key in this.FrameSkipDelayKeys {
-            try {
-                if (this.MainGui[key].Value != this._InitialValues[key])
-                    return false
-            }
-        }
-        try {
-            if (this.MainGui["HoverOperate"].Value != this._InitialValues["HoverOperate"])
-                return false
-        }
-        if !this._CustomHotkeysEqual(Config.AllCustomHotkeys, this._InitialCustomHotkeys)
-            return false
-        return true
+        this._ReevaluateModifiedState()
     }
 
     ; 内部：隐藏所有标签页的控件
@@ -1976,12 +1911,13 @@ class GuiManager {
         return orderedTabs
     }
 
-    ; 从配置恢复标签顺序与可见性；未知项会被忽略，新增项自动追加。
-    static LoadTabSettingsFromConfig() {
-        orderedTabs := this._BuildOrderedTabsFromIds(StrSplit(Config.GetImportant("TabOrder"), ","))
+    ; 从草稿恢复标签顺序与可见性；未知项会被忽略，新增项自动追加。
+    static LoadTabSettingsFromDraft() {
+        draft := this.GetDraft()
+        orderedTabs := this._BuildOrderedTabsFromIds(StrSplit(draft.GetImportant("TabOrder"), ","))
 
         hiddenIds := Map()
-        for tabId in StrSplit(Config.GetImportant("HiddenTabs"), ",") {
+        for tabId in StrSplit(draft.GetImportant("HiddenTabs"), ",") {
             tabId := Trim(tabId)
             if (tabId != "")
                 hiddenIds[tabId] := true
@@ -2438,9 +2374,9 @@ class GuiManager {
             for ctrl in this.StrongHoldConflictHints
                 try ctrl.Visible := false
         }
-        this._UpdateHotkeyControlsFromConfig()
-        this._UpdateImportantControlsFromConfig()
-        this._UpdateCustomControlsFromConfig()
+        this._UpdateHotkeyControlsFromDraft()
+        this._UpdateImportantControlsFromDraft()
+        this._UpdateCustomControlsFromDraft()
         this._RefreshCustomHotkeyRows()
     }
 
@@ -2590,7 +2526,6 @@ class GuiManager {
         this._PrevConflictedControls := Map()
         this.TabFontState := Map()
         this.FrameSkipLabels := Map()
-        this._InitialCustomHotkeys := []
         this.AppliedTabSettings := {Order: [], Visibility: Map()}
         this.CurrentTab := ""
     }

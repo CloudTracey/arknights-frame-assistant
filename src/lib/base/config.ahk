@@ -153,6 +153,12 @@ class Config {
         return IniRead(this.IniFile, "Main", key, defaultVal)
     }
 
+    static ReadStartupLanguage() {
+        if this.IniFile = ""
+            this.InitPath()
+        return IniRead(this.IniFile, "Main", "Language", this._DefaultImportant["Language"])
+    }
+
     ; 内部：解析 Frame 值
     static _ResolveFrame(frame155, frameIndex) {
         if (frame155 != "")
@@ -199,18 +205,23 @@ class Config {
     ; 读取自定义按键（直接读存储文件）
     ; 返回 Array<{Index, Key, Name, Func, Arg, Type}>
     static ReadCustomHotkeys() {
-        entries := CustomHotkeyStore.Load()
+        return this.NormalizeCustomHotkeys(CustomHotkeyStore.Load())
+    }
+
+    ; 校验内存中的自定义按键并返回带 Index 的拷贝
+    static NormalizeCustomHotkeys(entries) {
         result := []
         for i, entry in entries {
-            if !HotkeySchema.CustomTypeProfiles.Has(entry.Type) {
-                Logger.Warn("Config", "自定义按键类型非法，回退 global：" entry.Type)
-                entry.Type := "global"
+            item := {Index: i, Key: entry.Key, Name: entry.Name, Func: entry.Func, Arg: entry.Arg, Type: entry.Type}
+            if !HotkeySchema.CustomTypeProfiles.Has(item.Type) {
+                Logger.Warn("Config", "自定义按键类型非法，回退 global：" item.Type)
+                item.Type := "global"
             }
-            if !this._IsValidFunc(entry.Func) {
-                Logger.Warn("Config", "自定义按键功能非法，回退 click：" entry.Func)
-                entry.Func := "click"
+            if !this._IsValidFunc(item.Func) {
+                Logger.Warn("Config", "自定义按键功能非法，回退 click：" item.Func)
+                item.Func := "click"
             }
-            result.Push({Index: i, Key: entry.Key, Name: entry.Name, Func: entry.Func, Arg: entry.Arg, Type: entry.Type})
+            result.Push(item)
         }
         return result
     }
@@ -710,8 +721,8 @@ class Config {
         }
     }
 
-    ; 保存所有内存中的配置到配置文件（非 GUI 场景）
-    static SaveAllToIni() {
+    ; 把显式设置值集规范化后保存到配置文件
+    static SaveAllToIni(settings) {
         if this.IniFile = ""
             this.InitPath()
 
@@ -720,10 +731,14 @@ class Config {
         backupFile := ""
         Critical "On"
         try {
-            if (this.TokenStorageStatus = "decrypt_failed" && this._ImportantSettings.Has("GitHubToken") && this._ImportantSettings["GitHubToken"] = "")
+            hotkeys := settings.GetHotkeys()
+            important := settings.GetImportantSettings()
+            custom := settings.GetCustomSettings()
+            githubToken := important.Has("GitHubToken") ? important["GitHubToken"] : ""
+            if (this.TokenStorageStatus = "decrypt_failed" && githubToken = "")
                 return {success: false, message: I18n.T("GitHub Token 无法解密，已保留原加密配置。请重新输入 Token 后保存。"), backup: ""}
 
-            tokenStorage := this.PrepareGitHubTokenForStorage(this._ImportantSettings.Has("GitHubToken") ? this._ImportantSettings["GitHubToken"] : "")
+            tokenStorage := this.PrepareGitHubTokenForStorage(githubToken)
             if !tokenStorage.success
                 return tokenStorage
 
@@ -740,12 +755,12 @@ class Config {
             try IniDelete(this.IniFile, "Main")
 
             ; 保存按键设置
-            for keyVar, value in this._HotkeySettings {
+            for keyVar, value in hotkeys {
                 IniWrite(value, this.IniFile, "Hotkeys", keyVar)
             }
 
             ; 保存重要设置
-            for keyVar, value in this._ImportantSettings {
+            for keyVar, value in important {
                 if (keyVar = "GitHubToken" || keyVar = "Frame" || keyVar = "Frame155")
                     continue
                 IniWrite(value, this.IniFile, "Main", keyVar)
@@ -754,13 +769,13 @@ class Config {
                 IniWrite(tokenStorage.storedValue, this.IniFile, "Main", this.GITHUB_TOKEN_PROTECTED_KEY)
 
             ; Frame 双写：Frame155 存解析后的文本值（含 auto），Frame 存旧版索引
-            frameText := this.GetImportant("Frame")
+            frameText := important.Has("Frame") ? important["Frame"] : ""
             frameIndex := Constants.FrameTextToOldIndex.Has(frameText) ? Constants.FrameTextToOldIndex[frameText] : "3"
             IniWrite(frameText, this.IniFile, "Main", "Frame155")
             IniWrite(frameIndex, this.IniFile, "Main", "Frame")
 
             ; 保存自定义设置
-            for keyVar, value in this._CustomSettings {
+            for keyVar, value in custom {
                 IniWrite(value, this.IniFile, "Custom", keyVar)
             }
 
@@ -780,6 +795,15 @@ class Config {
                 try FileDelete(tempIniFile)
             Critical "Off"
         }
+    }
+
+    ; 提交成功后把规范化值写回旧工作副本
+    static ReplaceWorkingCopy(settings) {
+        this._HotkeySettings := settings.GetHotkeys()
+        this._ImportantSettings := settings.GetImportantSettings()
+        this._CustomSettings := settings.GetCustomSettings()
+        this._CustomHotkeySettings := settings.GetCustomHotkeys()
+        this._IsLoaded := true
     }
 
     ; 用保存前备份回滚 INI
@@ -842,7 +866,8 @@ class Config {
         if (key = "ThemeMode")
             value := Constants.NormalizeThemeMode(value)
 
-        Critical "On"
+        wasCritical := A_IsCritical
+        Critical("On")
         try {
             entries := []
             if (key = "Frame") {
@@ -865,12 +890,12 @@ class Config {
                 entries.Push({Section: section, Key: key, Value: value})
             }
             this._WriteIniEntriesAtomic(this.IniFile, entries)
-            return {success: true, message: ""}
+            return {success: true, message: "", value: value}
         } catch Error as e {
             Logger.Error("Config", "单键配置写入失败：" e.Message)
             return {success: false, message: I18n.T("配置文件写入失败：{1}", e.Message)}
         } finally {
-            Critical "Off"
+            Critical(wasCritical)
         }
     }
 

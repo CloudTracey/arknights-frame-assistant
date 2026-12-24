@@ -9,6 +9,7 @@ class GameClientRegistry {
     static Clients := Map()
     static ClientList := []
     static ForegroundPid := 0
+    static LastActiveServerId := ""
     static _LastForegroundPid := 0
     static _LastClientsSignature := ""
     static _Initialized := false
@@ -78,6 +79,11 @@ class GameClientRegistry {
     static GetForegroundServerId() {
         client := this.GetForegroundClient()
         return client = "" ? "" : client.serverId
+    }
+
+    ; 本次运行中最近一次前台游戏的区服
+    static GetLastActiveServerId() {
+        return this.LastActiveServerId
     }
 
     ; 热键路径缓存未命中时投递一次异步补识别
@@ -187,6 +193,8 @@ class GameClientRegistry {
             GameTarget.Unbind()
         }
 
+        if (client != "" && client.serverId != "" && client.serverId != "Unknown")
+            this.LastActiveServerId := client.serverId
         if (this.ForegroundPid != previousPid) {
             EventBus.Publish("ForegroundClientChanged", {
                 pid: this.ForegroundPid,

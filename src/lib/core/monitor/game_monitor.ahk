@@ -62,9 +62,10 @@ class GameMonitor {
     ; 检查游戏状态
     static CheckGameStatus() {
         GameClientRegistry.Refresh()
+        committed := SettingsService.GetCommitted()
 
         static PrevAutoExit := ""
-        autoExit := Config.ReadImportantFromIni("AutoExit")
+        autoExit := committed.GetImportant("AutoExit")
         if (autoExit == "1" && PrevAutoExit != "1" && PrevAutoExit != "") {
             this._GameHasStarted := false
             Logger.Info("GameMonitor", "AutoExit 开启，重置游戏运行记录")
@@ -85,10 +86,10 @@ class GameMonitor {
             }
         }
 
-        ; 自动开局暂停 / 自动开局二倍速（运行时读 INI，两者共用同一套进关检测状态机）
-        autoPause := Config.ReadImportantFromIni("AutoBeginPause") == "1"
-        if ((autoPause || Config.ReadImportantFromIni("AutoBeginSpeed") == "1") && GameTarget.IsActive()) {
-            autoSpeed := Config.ReadImportantFromIni("AutoBeginSpeed") == "1"
+        ; 自动开局暂停 / 自动开局二倍速（两者共用同一套进关检测状态机）
+        autoPause := committed.GetImportant("AutoBeginPause") == "1"
+        autoSpeed := committed.GetImportant("AutoBeginSpeed") == "1"
+        if ((autoPause || autoSpeed) && GameTarget.IsActive()) {
             ; 寻找黑屏（17 点采样，允许 3 点被遮挡）
             if (this._BlackScreenDetected == false) {
                 points := GameMonitor.BlackScreenPoints()
@@ -158,8 +159,9 @@ class GameMonitor {
 
     ; 自动开局暂停：进入「等待倍速按钮」阶段
     static ActionBeginPause() {
-        autoPause := Config.ReadImportantFromIni("AutoBeginPause") == "1"
-        autoSpeed := Config.ReadImportantFromIni("AutoBeginSpeed") == "1"
+        committed := SettingsService.GetCommitted()
+        autoPause := committed.GetImportant("AutoBeginPause") == "1"
+        autoSpeed := committed.GetImportant("AutoBeginSpeed") == "1"
         Logger.Info("GameMonitor", "等待倍速按钮阶段开始（自动暂停=" (autoPause ? "开" : "关") "，自动二倍速=" (autoSpeed ? "开" : "关") "）")
         this._PauseWaitDeadline := A_TickCount + this.PauseWaitTimeoutMs
         this._PauseWaitTick()
@@ -236,8 +238,9 @@ class GameMonitor {
                 return
             }
             Logger.Info("GameMonitor", "等待倍速按钮：命中白色像素（x=" Round(FoundX) " y=" Round(FoundY) "），进入进关后处理")
-            autoPause := Config.ReadImportantFromIni("AutoBeginPause") == "1"
-            autoSpeed := Config.ReadImportantFromIni("AutoBeginSpeed") == "1"
+            committed := SettingsService.GetCommitted()
+            autoPause := committed.GetImportant("AutoBeginPause") == "1"
+            autoSpeed := committed.GetImportant("AutoBeginSpeed") == "1"
             ; 忽略「启用开局自动暂停」开关，且代理指挥也保持暂停
             forcedPause := this._HoldPhaseActive
             needPause := autoPause || forcedPause
