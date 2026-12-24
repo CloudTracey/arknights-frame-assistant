@@ -1565,13 +1565,17 @@ class GuiManager {
             this.RunningClientsText.Value := this._BuildRunningClientsText()
     }
 
-    ; 处理游戏路径检测到事件：仅在 GamePath 为空时填充，避免覆盖用户已有默认启动路径
+    ; 「识别游戏路径」成功后用最新已提交路径覆盖窗口中的路径字段草稿
     static _OnGamePathDetected(data) {
-        if (IsObject(this._Draft) && data.path != ""
-            && SettingsService.GetCommitted().GetImportant("GamePath") = ""
-            && this.GetDraft().GetImportant("GamePath") = "") {
-            this.SetControlValue("GamePath", data.path)
-            this.TrackChange("GamePath")
+        if (IsObject(this._Draft)) {
+            committed := SettingsService.GetCommitted()
+            for entry in ServerProfile.AllGamePathEntries() {
+                value := committed.GetImportant(entry.key)
+                if (entry.key = "GamePath" && value = "" && data.path != "")
+                    value := data.path
+                this.SetControlValue(entry.key, value)
+                this.TrackChange(entry.key)
+            }
         }
         this._RefreshServerPathsText()
     }
