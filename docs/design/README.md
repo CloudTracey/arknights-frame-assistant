@@ -10,7 +10,7 @@
 |------|-----------|------|
 | [module_responsibilities.md](module_responsibilities.md) | 要改某个模块、找不到职责归属、新增模块时 | 启动流程（按 `StartupMark` 语义标记定位）、四层架构、56 个模块的职责表 |
 | [key_designs_hotkey.md](key_designs_hotkey.md) | 改热键/注入/按键透传/关卡检测/多区服识别时 | 多区服与热路径预算、热键注册与拦截、关卡守卫与透传、帧开头轮询、InjectedPressKeys、GameKeys、冲突检测 |
-| [key_designs_base.md](key_designs_base.md) | 改配置/日志/诊断/更新/发布链路时 | Constants、Logger、调试控制台、Config 读写分离、EventBus 约定、自动开局暂停、双源更新、chcp 陷阱 |
+| [key_designs_base.md](key_designs_base.md) | 改配置/日志/诊断/更新/发布链路时 | Constants、Logger、调试控制台、配置存储与设置状态边界、EventBus 约定、自动开局暂停、双源更新、chcp 陷阱 |
 | [key_designs_ui.md](key_designs_ui.md) | 改 GUI 布局/主题/标签页/坐标换算时 | 脏值对比、主题生命周期、深色绘制与 Win32 边界、DPI 换算、Text 背景色、标签页管理器 |
 | [hold_guard.md](hold_guard.md) | 改热键按住语义、`PureKeyWait`、`KeyForward` 透传状态，或排查「某键按了没反应 / 另一个键按住时本键失灵」时 | 按住去重状态机、结束按住周期的三条路径、issue #286 完整时间线、已证伪的假说（含「KeyWait 无害」「注入可构造物理长按」） |
 | [input_stall_diagnosis.md](input_stall_diagnosis.md) | 遇到「Windows 卡住 / 游戏正常」、怀疑输入被拦/被吞时 |  |

@@ -73,7 +73,7 @@ This file provides guidance to AI coding agents (DeepSeek Harness / dsh, etc.) w
 
 | 约束 | 说明 |
 |------|------|
-| [配置写入只经 `SettingsService`](docs/design/key_designs_base.md#config-读写分离与工作副本) | 运行时只读 `SettingsService.GetCommitted()` 的已提交快照；设置窗口只编辑 `SettingsDraft` 草稿；`Config` 旧工作副本仅供过渡期配置存储/迁移使用 |
+| [配置写入只经 `SettingsService`](docs/design/key_designs_base.md#配置存储已提交配置与设置草稿) | 运行时只读 `SettingsService.GetCommitted()` 的已提交快照；设置窗口只编辑 `SettingsDraft` 草稿；`Config` 只负责配置存储、迁移、规范化与原子写入，不再保留配置工作副本 |
 | [单键变更须同步草稿与控件](docs/design/key_designs_ui.md#脏状态与窗口重建) | 经 `SettingsService.UpdatePersistedValue` 发出的 `SettingsChanged` 一律表示该值已落盘：窗口有活动草稿时，把该键的草稿与控件同步为新已提交值并重算真实差异；该路径键写入前已有未保存草稿时保留草稿/控件，不覆盖。脏状态只比较设置草稿与已提交配置，不维护独立初始值镜像 |
 | [新增热键/配置项四处同步](docs/design/key_designs_base.md#constants-类) | `HotkeySchema.Items`（带 `nameKey`）、`Constants.CustomNames`、`Config._DefaultCustom`、四张 locale 表；漏了会导致设置无法保存 |
 | [主题规范化单一入口](docs/design/key_designs_ui.md#主题生命周期与预览) | 合法值集合与规则只在 `Constants.NormalizeThemeMode`/`Constants.ThemeModes`，勿在别处再写一份 switch |

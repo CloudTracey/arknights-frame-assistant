@@ -48,11 +48,11 @@
 
 `UpdateSaveButtonState()` 根据 `IsModified` 和 `HasHotkeyConflicts` 决定保存/应用按钮状态。`RefreshHotkeyConflicts()` 调用 `HotkeyConflictValidator` 进行增量字体标红（仅更新冲突状态变化的控件，使用 `_PrevConflictedControls` 做 diff）。
 
-`SwitchTab()` 只从草稿刷新控件，保留草稿修改及主题预览；显式取消/关闭时 `_CancelSettings` 直接调用 `SettingsService.Cancel()`，由该方法调用 `Theme.Confirm()` 清除预览并返回结果，窗口用已提交配置刷新控件视图后隐藏并丢弃草稿，不重载工作副本、不刷新运行态。`Hide()` 同时关闭 `CustomKeyEditor`，让它缓冲的编辑无法在窗口隐藏后写入新草稿。`_OnResetHotkeysClick` 先由界面弹确认，再调用 `SettingsService.ResetDraftHotkeys(this.GetDraft())` 只把当前草稿中的非自定义热键与 `SwitchHotkey` 恢复默认值；其他草稿改动保留，控件从草稿回显并刷新冲突标红，再重新评估真实差异；不写盘、不改变已提交配置或运行态。
+`SwitchTab()` 只从草稿刷新控件，保留草稿修改及主题预览；显式取消/关闭时 `_CancelSettings` 直接调用 `SettingsService.Cancel()`，由该方法调用 `Theme.Confirm()` 清除预览并返回结果，窗口用已提交配置刷新控件视图后隐藏并丢弃草稿，不重载配置文件、不刷新运行态。`Hide()` 同时关闭 `CustomKeyEditor`，让它缓冲的编辑无法在窗口隐藏后写入新草稿。`_OnResetHotkeysClick` 先由界面弹确认，再调用 `SettingsService.ResetDraftHotkeys(this.GetDraft())` 只把当前草稿中的非自定义热键与 `SwitchHotkey` 恢复默认值；其他草稿改动保留，控件从草稿回显并刷新冲突标红，再重新评估真实差异；不写盘、不改变已提交配置或运行态。
 
 **自定义按键页**：行控件命名 `CustomHotkey{i}Key/Gear`（删除功能在编辑窗口内），行数据与冲突检测使用的数据只读窗口草稿，`TrackChange` 对 `CustomHotkey*Key` 委托 `TrackCustomHotkeysChange`。
 
-新增可修改控件时需在草稿中提供对应字段，并在控件事件中调用 `TrackChange`；不要再访问 `Config` 旧工作副本或维护独立初始值快照。
+新增可修改控件时需在草稿中提供对应字段，并在控件事件中调用 `TrackChange`；不要再访问配置存储或维护独立初始值快照。
 
 ## 主题生命周期与预览
 

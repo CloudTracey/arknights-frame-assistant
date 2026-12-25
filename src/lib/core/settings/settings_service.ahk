@@ -65,22 +65,18 @@ class SettingsService {
         Config.MigrateFrameRate()
         Config.MigrateGitHubToken()
         Config.MigrateHotkeyCase()
-        Config.LoadFromIni()
+        Config.PrepareStorage()
         Config.MigrateHoverOperate()
-        if (IniRead(Config.IniFile, "Main", "ThemeMode", "__AFA_MISSING_KEY__") = "__AFA_MISSING_KEY__") {
-            themeBackfill := Config._PersistSingleValue("ThemeMode", "auto")
-            if !themeBackfill.success
-                Logger.Warn("Settings", "回填主题设置失败：" themeBackfill.message)
-        }
+        themeBackfill := Config.BackfillMissingThemeMode()
+        if !themeBackfill.success
+            Logger.Warn("Settings", "回填主题设置失败：" themeBackfill.message)
         Config.MigrateGamePaths()
-        this._ReplaceCommitted(this._CaptureCommitted())
+        storageValues := Config.LoadSettings()
+        initialDraft := SettingsDraft(storageValues.hotkeys, storageValues.important,
+            storageValues.custom, storageValues.customHotkeys)
+        this._ReplaceCommitted(this._CreateCommitted(initialDraft))
         I18n.Init(this._Committed.GetImportant("Language"))
         this._ApplyRuntimeSettings(this._StartupApplyDomains)
-    }
-
-    ; 内部：从当前工作副本建立已提交配置快照
-    static _CaptureCommitted() {
-        return this._CreateCommitted(this._DraftFromWorkingCopy())
     }
 
     ; 内部：把显式设置值集规范化为新的已提交快照
@@ -91,20 +87,6 @@ class SettingsService {
             draft.GetCustomSettings(),
             Config.NormalizeCustomHotkeys(draft.GetCustomHotkeys())
         )
-    }
-
-    ; 内部：启动加载时从旧配置工作副本建立初始候选
-    static _DraftFromWorkingCopy() {
-        hotkeys := Map()
-        for key in Config.AllHotkeys
-            hotkeys[key] := Config.GetHotkey(key)
-        important := Map()
-        for key in Config.AllImportant
-            important[key] := Config.GetImportant(key)
-        custom := Map()
-        for key in Config.AllCustom
-            custom[key] := Config.GetCustom(key)
-        return SettingsDraft(hotkeys, important, custom, Config.AllCustomHotkeys)
     }
 
     ; 显式执行各运行域应用配置，单个域失败不阻断其他域
@@ -237,10 +219,7 @@ class SettingsService {
 
     ; 内部：在临界区内串行执行单键写盘与快照替换
     static _CommitSingleValue(key, value) {
-        if (key != "Frame"
-            && !Config.AllHotkeys.Has(key)
-            && !Config.AllCustom.Has(key)
-            && !Config.AllImportant.Has(key)) {
+        if (!Config.IsKnownSettingKey(key)) {
             return {success: false, message: "未知配置键：" key}
         }
 
@@ -250,15 +229,6 @@ class SettingsService {
             return {success: false, message: persistResult.message}
 
         committedValue := persistResult.value
-        if (key = "Frame") {
-            Config.SetImportant("Frame", committedValue)
-        } else if (Config.AllHotkeys.Has(key)) {
-            Config.SetHotkey(key, committedValue)
-        } else if (Config.AllCustom.Has(key)) {
-            Config.SetCustom(key, committedValue)
-        } else if (Config.AllImportant.Has(key)) {
-            Config.SetImportant(key, committedValue)
-        }
         this._ReplaceCommitted(this._Committed.WithValue(key, committedValue))
         EventBus.Publish("SettingsChanged", {
             key: key,
@@ -582,7 +552,6 @@ class SettingsService {
                     return this._SubmissionFailed(pending, notices)
                 }
                 this._ReplaceCommitted(this._CreateCommitted(pending.draft))
-                Config.ReplaceWorkingCopy(pending.draft)
                 saved := true
             } finally {
                 Critical(wasCritical)
