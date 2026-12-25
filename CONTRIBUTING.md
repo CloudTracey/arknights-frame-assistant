@@ -157,7 +157,7 @@ PR表现为：
 │   ├── ISSUE_TEMPLATE/           # Issue 模板（Bug/功能/文档/提问）
 │   ├── PULL_REQUEST_TEMPLATE.md  # PR 模板
 │   ├── scripts/                  # Actions 辅助脚本（version.json 生成、版本号检查）
-│   └── workflows/                # Actions 工作流（架构检查、版本检查、发布同步）
+│   └── workflows/                # Actions 工作流（版本检查、发布同步）
 ├── .dsh/                         # DeepSeek Harness 项目配置（仅 skills 入版本库）
 │   └── skills/test-checklist/    # 生成手工测试清单的 skill
 ├── .vscode/                      # 编辑器配置
@@ -173,21 +173,14 @@ PR表现为：
 │   │   ├── input_stall_diagnosis.md # 输入卡顿与按键失效排查
 │   │   ├── ahk_v2_pitfalls.md    # AHK v2 语言/API 陷阱合集
 │   │   ├── i18n.md               # 国际化约定与五语言验证
-│   │   └── reference.md          # 事件/配置键/发布/静态检查速查
+│   │   └── reference.md          # 事件/配置键/发布速查
 │   ├── i18n/glossary.md          # 游戏术语官方译法
 │   └── win_docs/                 # Windows API 文档
-├── tools/                        # Python 静态门禁检查
-│   ├── config_read_check.py      # 旧配置读取入口静态边界检查
-│   ├── event_contract_check.py   # 事件契约检查
-│   ├── i18n_check.py             # i18n 文案与资源检查
-│   ├── test_config_read_check.py # 旧配置读取入口边界规则自测
-│   └── layer_check.py            # 四层依赖与 include 顺序检查
 ├── test/                         # 手工测试清单
 │   ├── template/test_template.md # 测试清单模板
 │   └── finished_test_*.md        # 已完成的测试清单
 ├── AGENTS.md                     # AI 编码助手指南（含铁律速查）
 ├── CONTRIBUTING.md               # 贡献指南
-├── KNOWN_VIOLATIONS              # layer_check 已知耦合基线
 ├── LICENSE                       # GNU GPL v3.0
 ├── README.md                     # 项目说明（另有 en/ja/ko/zh-Hant 版本）
 ├── logo.ico / logo.png           # 项目图标
@@ -364,14 +357,7 @@ git checkout -b feat/your-feature-name
 
 ## 测试流程
 
-运行时与 GUI 功能以**手工验证**为主。仓库包含 Python 静态门禁检查，可在项目根目录运行：
-
-```powershell
-python -X utf8 tools/layer_check.py --baseline KNOWN_VIOLATIONS
-python -X utf8 tools/config_read_check.py
-python -X utf8 tools/event_contract_check.py
-python -X utf8 tools/i18n_check.py
-```
+运行时与 GUI 功能以**手工验证**为主。
 
 ### 测试清单创建
 

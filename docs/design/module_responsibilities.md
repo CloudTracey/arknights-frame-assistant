@@ -28,13 +28,13 @@
 
 ### 架构分层
 
-四层单向依赖 `bootstrap → ui → core → base`；core 不得引用 ui，base 不得引用 core/ui。静态校验：`python -X utf8 tools/layer_check.py --baseline KNOWN_VIOLATIONS`；旧配置入口与配置存储边界：`python -X utf8 tools/config_read_check.py`（迁移白名单已清零；普通运行域只能查询已提交配置，设置窗口只编辑设置草稿，仅配置存储读取设置文件）。
+四层单向依赖 `bootstrap → ui → core → base`；core 不得引用 ui，base 不得引用 core/ui。普通运行域只能查询已提交配置，设置窗口只编辑设置草稿，仅配置存储读取设置文件。
 
 ### base 层（无依赖）
 
 | 模块 | 职责 |
 |------|------|
-| `base/config.ahk`（含 `base/constants.ahk`、`base/hotkey_schema.ahk`） | 配置存储（`Config` 类；`Constants` 与 `HotkeySchema` 为独立类）。负责 `Settings.ini` 的格式编解码、默认值、迁移、规范化、启动清理与原子写入，不持有运行时配置工作副本；`Config.PrepareStorage()` 准备默认值后，`SettingsService.Initialize()` 通过 `Config.LoadSettings()` 的显式值集建立已提交快照，保存与单键写入也只接收显式值。`ReadStartupLanguage()` 仅供已提交快照建立前的单例提示预读语言；`NormalizeCustomHotkeys(entries)` 无磁盘 IO 地校验内存条目、生成 `Index` 并拷贝，`Type`/`Func` 非法值分别回退 `global`/`click` 并记 Warn（宽容回退，不抛异常）；`GamePath` 迁移不搬运不存在的路径，避免坏路径扩散到 `GamePath<Id>`。`CleanupStaleFiles()` 启动时清理遗留的 INI 临时/备份文件。旧工作副本读写入口已删除，普通运行域只能查询 `GetCommitted()`，由 `tools/config_read_check.py` 验证。写入/迁移/Token 的硬约束见 [key_designs_base.md](key_designs_base.md#配置存储已提交配置与设置草稿) |
+| `base/config.ahk`（含 `base/constants.ahk`、`base/hotkey_schema.ahk`） | 配置存储（`Config` 类；`Constants` 与 `HotkeySchema` 为独立类）。负责 `Settings.ini` 的格式编解码、默认值、迁移、规范化、启动清理与原子写入，不持有运行时配置工作副本；`Config.PrepareStorage()` 准备默认值后，`SettingsService.Initialize()` 通过 `Config.LoadSettings()` 的显式值集建立已提交快照，保存与单键写入也只接收显式值。`ReadStartupLanguage()` 仅供已提交快照建立前的单例提示预读语言；`NormalizeCustomHotkeys(entries)` 无磁盘 IO 地校验内存条目、生成 `Index` 并拷贝，`Type`/`Func` 非法值分别回退 `global`/`click` 并记 Warn（宽容回退，不抛异常）；`GamePath` 迁移不搬运不存在的路径，避免坏路径扩散到 `GamePath<Id>`。`CleanupStaleFiles()` 启动时清理遗留的 INI 临时/备份文件。旧工作副本读写入口已删除，普通运行域只能查询 `GetCommitted()`。写入/迁移/Token 的硬约束见 [key_designs_base.md](key_designs_base.md#配置存储已提交配置与设置草稿) |
 | `base/custom_hotkey_store.ahk` | `CustomHotkeys.json` 唯一 owner（自定义按键独立存储，与 Settings.ini 隔离）。UTF-8 JSON v2、写定式（键序固定 `key/name/func/arg/type`，func=按键功能码、arg=参数文本）+ 字符集白名单 + 严格正则读取；解析失败备份 `.bak` 并回退空列表（v1 脚本格式不迁移，按损坏处理）；写入走临时文件 + `ReplaceFileW` 原子替换；`CleanupStaleFiles()` 启动时清理遗留 JSON 临时文件；清空写空数组不删文件 |
 | `base/token_protector.ahk` | GitHub Token 的 Windows DPAPI 加密保护（`TokenProtector` 类）。`Protect()` 用 `CryptProtectData`（CurrentUser）加密并 Base64 编码，返回带 `dpapi:v1:` 前缀的存储值；`Unprotect()` 解密，无前缀值按旧版明文处理（供迁移）。内存缓冲用 `_SecureZero` 清零。由 `config.ahk` 的 `_ReadGitHubToken`/`MigrateGitHubToken`（启动时把旧版明文迁移为加密值）调用，加密值存于 `[Main]` 的 `GitHubTokenProtected` 键 |
 | `base/eventbus.ahk` | 发布/订阅事件总线，模块间解耦。事件清单见 [reference.md](reference.md#eventbus-事件清单) |

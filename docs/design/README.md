@@ -16,7 +16,7 @@
 | [input_stall_diagnosis.md](input_stall_diagnosis.md) | 遇到「Windows 卡住 / 游戏正常」、怀疑输入被拦/被吞时 |  |
 | [ahk_v2_pitfalls.md](ahk_v2_pitfalls.md) | 写任何 AHK 代码前（危险项已在 AGENTS.md 铁律速查） | AHK v2 语言/API 陷阱合集：删除类异常、File.Read、箭头函数、函数对象身份、数值比较、`..`、DropDownList |
 | [i18n.md](i18n.md) | 新增或修改任何用户可见文案时 | source-as-key 约定、资源表与 19KB 拆分、回退链、保持中文不译清单、控件宽度自适应、五语言验证 |
-| [reference.md](reference.md) | 查事件名/配置键/发布步骤/静态检查工具时 | EventBus 事件清单（标注 Legacy）、配置文件与数据文件、发布流程、静态检查工具表 |
+| [reference.md](reference.md) | 查事件名/配置键/发布步骤时 | EventBus 事件清单（标注 Legacy）、配置文件与数据文件、发布流程 |
 
 ## 相关文档
 

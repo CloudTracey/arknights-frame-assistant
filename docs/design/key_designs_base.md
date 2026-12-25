@@ -54,7 +54,7 @@
 
 普通运行域不得读取配置存储加载入口或直接读 INI，只能查询 `SettingsService.GetCommitted()` 返回的已提交快照。热键注册、切换键、失焦悬停、自定义按键编译执行、帧率/点击/过帧延迟、自动退出、自动开局暂停/二倍速、关卡守卫开关、更新相关模块、游戏启动/路径识别/随游戏自启、游戏按键映射、帧率识别的区服选择、主题初始状态、调试控制台、启动收尾检查与诊断导出均按此读取。`Theme.Init()` 不再自行读配置，初始 `SavedMode` 由 `SettingsService.Initialize()` 在快照建立后传入 `Theme.Confirm()`；启动早期单例冲突提示早于快照，只经配置存储的 `Config.ReadStartupLanguage()` 预读语言。`Config.LoadSettings()` 只由设置协调边界在启动时调用一次建立初始快照，不再用于取消设置。
 
-`Config.NormalizeCustomHotkeys(entries)` 是自定义按键类型/功能宽容校验与 `Index` 生成的唯一内存入口；建立已提交快照时经它生成已校验拷贝，运行时不再重读 `CustomHotkeys.json`。`tools/config_read_check.py` 阻止普通运行域调用旧配置入口、引用旧工作副本字段/写入入口或直接调用 `IniRead`，已删除入口也留在规则中防止回流；迁移白名单已清空。仅 `main.ahk` 的 `ReadStartupLanguage` 启动预读、`settings_service.ahk` 初始化时调用 `LoadSettings()` 与配置存储自身豁免。检查按不区分大小写的 `.ahk` 扩展名枚举源码，无法按 UTF-8 解码的文件直接判失败。
+`Config.NormalizeCustomHotkeys(entries)` 是自定义按键类型/功能宽容校验与 `Index` 生成的唯一内存入口；建立已提交快照时经它生成已校验拷贝，运行时不再重读 `CustomHotkeys.json`。
 
 `CommittedSettings.GetHotkeys()`/`GetImportantSettings()`/`GetCustomSettings()` 返回快照 Map 的拷贝供遍历——注意热键值仍是"真实键值"（`RealNewkeyFormat`），而 GUI 显示的是 `VirtualNewkeyFormat` 后的可读值。
 
@@ -95,7 +95,7 @@
 
 ## EventBus 事件命名约定（新代码必须遵守）
 
-命令用 `XxxRequested`，事实用 `XxxChanged`/`XxxStarted`/`XxxCompleted`/`XxxAvailable`；每个事件只有一个发布者，payload 字段以代码内事件声明与 `tools/event_contract_check.py` 校验为准。旧前缀名（`GuiUpdate*`、`Settings*`、`Update*`、`Set*`/`Unset*`）为兼容遗留，新代码不应继续使用。事件清单见 [reference.md](reference.md#eventbus-事件清单)。
+命令用 `XxxRequested`，事实用 `XxxChanged`/`XxxStarted`/`XxxCompleted`/`XxxAvailable`；每个事件只有一个发布者，payload 字段以代码内事件声明为准。旧前缀名（`GuiUpdate*`、`Settings*`、`Update*`、`Set*`/`Unset*`）为兼容遗留，新代码不应继续使用。事件清单见 [reference.md](reference.md#eventbus-事件清单)。
 
 ## 游戏状态监控（game_monitor.ahk）
 

@@ -5,7 +5,7 @@
 
 ## EventBus 事件清单
 
-事件契约由 `tools/event_contract_check.py` 静态校验（涉及 `EventBus.Publish/Subscribe` 的改动必须运行）：每个事件只有一个发布者，payload 字段以代码内事件声明为准。下表按域整理，标注 `Legacy` 的是为兼容保留的旧前缀名，新代码不应继续使用。
+每个事件只有一个发布者，payload 字段以代码内事件声明为准。下表按域整理，标注 `Legacy` 的是为兼容保留的旧前缀名，新代码不应继续使用。
 
 ### 应用与生命周期
 
@@ -80,12 +80,3 @@
 ## 发布流程
 
 见 [CONTRIBUTING.md](../../CONTRIBUTING.md) 的「版本发布流程」章节。与国内源同步相关的机制（`release-sync.yml`、`version.json`、5 个 GitHub Secrets、SHA-256 校验）见 [key_designs_base.md](key_designs_base.md#github-action-发布同步)。
-
-## 静态检查工具
-
-| 工具 | 命令 | 何时必须运行 |
-|------|------|--------------|
-| `tools/layer_check.py` | `python -X utf8 tools/layer_check.py --baseline KNOWN_VIOLATIONS` | 涉及跨模块引用或 include 顺序的改动 |
-| `tools/config_read_check.py` | `python -X utf8 tools/config_read_check.py`（规则自测：`python -X utf8 tools/test_config_read_check.py`） | 涉及运行时读取设置、配置存储、旧配置入口/工作副本字段或迁移的改动（已接入 CI） |
-| `tools/event_contract_check.py` | `python -X utf8 tools/event_contract_check.py` | 涉及 `EventBus.Publish/Subscribe` 的改动（已接入 CI） |
-| `tools/i18n_check.py` | `python -X utf8 tools/i18n_check.py` | 涉及文案或语言资源的改动 |
