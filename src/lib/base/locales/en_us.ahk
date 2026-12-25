@@ -452,7 +452,6 @@ class LocaleEnUS {
         "编辑按键", "Edit Key",
         "按键命名", "Name",
         "按键类型", "Key Type",
-        "保存", "Save",
         "按键名称不能超过 50 个字符", "Key name cannot exceed 50 characters",
         "按键名称不能包含引号或反斜杠", "Key name cannot contain quotes or backslashes",
         "自定义按键参数错误", "Custom key parameter error",

@@ -48,7 +48,7 @@
 
 `UpdateSaveButtonState()` 根据 `IsModified` 和 `HasHotkeyConflicts` 决定保存/应用按钮状态。`RefreshHotkeyConflicts()` 调用 `HotkeyConflictValidator` 进行增量字体标红（仅更新冲突状态变化的控件，使用 `_PrevConflictedControls` 做 diff）。
 
-`SwitchTab()` 只从草稿刷新控件，保留草稿修改及主题预览；显式取消/关闭时 `_CancelSettings` 直接调用 `SettingsService.Cancel()`，由该方法调用 `Theme.Confirm()` 清除预览并返回结果，窗口用已提交配置刷新控件视图后隐藏并丢弃草稿，不重载工作副本、不刷新运行态。`Hide()` 同时关闭 `CustomKeyEditor`，让它缓冲的编辑无法在窗口隐藏后写入新草稿。`_OnResetHotkeysClick` 先由界面弹确认，再直接调用 `SettingsService.Reset()` 并据返回结果把已提交的重置热键与 `SwitchHotkey` 写回草稿，保留其他草稿改动，再重新评估真实差异（当前阶段重置仍立即落盘；工单 14 改为只改草稿）。
+`SwitchTab()` 只从草稿刷新控件，保留草稿修改及主题预览；显式取消/关闭时 `_CancelSettings` 直接调用 `SettingsService.Cancel()`，由该方法调用 `Theme.Confirm()` 清除预览并返回结果，窗口用已提交配置刷新控件视图后隐藏并丢弃草稿，不重载工作副本、不刷新运行态。`Hide()` 同时关闭 `CustomKeyEditor`，让它缓冲的编辑无法在窗口隐藏后写入新草稿。`_OnResetHotkeysClick` 先由界面弹确认，再调用 `SettingsService.ResetDraftHotkeys(this.GetDraft())` 只把当前草稿中的非自定义热键与 `SwitchHotkey` 恢复默认值；其他草稿改动保留，控件从草稿回显并刷新冲突标红，再重新评估真实差异；不写盘、不改变已提交配置或运行态。
 
 **自定义按键页**：行控件命名 `CustomHotkey{i}Key/Gear`（删除功能在编辑窗口内），行数据与冲突检测使用的数据只读窗口草稿，`TrackChange` 对 `CustomHotkey*Key` 委托 `TrackCustomHotkeysChange`。
 
@@ -66,7 +66,7 @@
 
 **主题随主提交落盘**：`ThemeMode` 与其余设置一起由 `SaveAllToIni(settings)` 提交，不再单独延后；`CustomHotkeys.json` 写入失败时随 Settings.ini 一起回滚，避免主题先于其他设置生效。`Theme.Confirm` 只在整次保存/应用成功后调用。
 
-颜色变化**预览（未保存）时只重绘**，不重建窗口、不重建热键组；保存/应用仍走常规设置流程（显式热键应用配置 `HotkeyService.RefreshFromCommitted()` 对保存/应用/重置都无条件 `EnableByTab()` 重建热键，与主题是否变化无关）。单键写入只应用与该键相关的运行域（例如 `ThemeMode` 才应用主题、`SwitchHotkey`/热键键才重建热键），不会清掉未保存的主题预览或 HoldGuard 状态。
+颜色变化**预览（未保存）时只重绘**，不重建窗口、不重建热键组；保存/应用仍走常规设置流程（显式热键应用配置 `HotkeyService.RefreshFromCommitted()` 对保存/应用都无条件 `EnableByTab()` 重建热键，与主题是否变化无关）。单键写入只应用与该键相关的运行域（例如 `ThemeMode` 才应用主题、`SwitchHotkey`/热键键才重建热键），不会清掉未保存的主题预览或 HoldGuard 状态。
 
 ### Theme 类 API
 

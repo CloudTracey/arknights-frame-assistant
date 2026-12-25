@@ -913,48 +913,6 @@ class Config {
         return ""
     }
 
-    ; 仅持久化热键设置（Hotkeys section + SwitchHotkey）
-    static SaveHotkeysToIni() {
-        if this.IniFile = ""
-            this.InitPath()
-
-        targetIniFile := this.IniFile
-        tempIniFile := ""
-        wasCritical := A_IsCritical
-        Critical "On"
-        try {
-            tempIniFile := targetIniFile ".tmp-" A_TickCount "-" Random(1000, 9999)
-            if FileExist(targetIniFile)
-                FileCopy(targetIniFile, tempIniFile, true)
-            else {
-                tempHandle := FileOpen(tempIniFile, "w")
-                tempHandle.Close()
-            }
-            this.IniFile := tempIniFile
-
-            try IniDelete(this.IniFile, "Hotkeys")
-            try IniDelete(this.IniFile, "Custom", "SwitchHotkey")
-            for keyVar, value in this._HotkeySettings {
-                IniWrite(value, this.IniFile, "Hotkeys", keyVar)
-            }
-            if this._CustomSettings.Has("SwitchHotkey")
-                IniWrite(this._CustomSettings["SwitchHotkey"], this.IniFile, "Custom", "SwitchHotkey")
-
-            this.IniFile := targetIniFile
-            this._CommitIniTemp(tempIniFile, targetIniFile)
-            tempIniFile := ""
-            return {success: true, message: ""}
-        } catch Error as e {
-            Logger.Error("Config", "热键设置写入失败：" e.Message)
-            return {success: false, message: I18n.T("配置文件写入失败：{1}", e.Message)}
-        } finally {
-            this.IniFile := targetIniFile
-            if (tempIniFile != "" && FileExist(tempIniFile))
-                try FileDelete(tempIniFile)
-            Critical(wasCritical)
-        }
-    }
-
     ; 用已写入的临时文件替换正式配置文件
     static _CommitIniTemp(tempIniFile, targetIniFile, backupFile := "") {
         if !FileExist(targetIniFile) {
@@ -994,10 +952,8 @@ class Config {
         this._IsLoaded := true
     }
 
-    ; 恢复按键默认设置
-    static ResetHotkeyToDefaults() {
-        this._HotkeySettings := this._DefaultHotkeys.Clone()
-        this._CustomSettings.Set("SwitchHotkey", this._DefaultCustom["SwitchHotkey"])
+    static GetDefaultSwitchHotkey() {
+        return this._DefaultCustom["SwitchHotkey"]
     }
 
     static AllHotkeys => this._HotkeySettings

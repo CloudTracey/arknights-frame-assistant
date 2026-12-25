@@ -75,14 +75,6 @@ class CommittedSettings {
         throw Error("未知配置键：" key)
     }
 
-    ; 仅替换本次已持久化的热键绑定与切换键
-    WithHotkeys(hotkeys, switchHotkey) {
-        next := this._Clone()
-        next._Hotkeys := hotkeys.Clone()
-        next._Custom["SwitchHotkey"] := switchHotkey
-        return next
-    }
-
     _Clone() {
         return CommittedSettings(this._Hotkeys, this._Important, this._Custom, this._CustomHotkeys)
     }

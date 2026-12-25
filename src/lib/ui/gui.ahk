@@ -1401,25 +1401,14 @@ class GuiManager {
         return result
     }
 
-    ; 确认后重置按键，并用返回的已提交快照刷新当前草稿
+    ; 确认后只重置当前草稿中的非自定义热键与切换键
     static _OnResetHotkeysClick() {
         if (MessageBox.Confirm(I18n.T("  确定重置*所有*非自定义按键为默认设置吗 ？"), I18n.T("重置按键设置")) != "Yes")
             return
-        result := SettingsService.Reset()
-        this._ShowSettingsNotices(result.notices)
-        if IsObject(result.committed) {
-            draft := this.GetDraft()
-            committed := result.committed
-            for key, value in committed.GetHotkeys()
-                draft.SetHotkey(key, value)
-            draft.SetCustom("SwitchHotkey", committed.GetCustom("SwitchHotkey"))
-            this._UpdateHotkeyControlsFromDraft()
-            this._UpdateCustomControlsFromDraft()
-            this._RefreshCustomHotkeyRows()
-            this._ReevaluateModifiedState()
-        }
-        if IsObject(result.completionNotice)
-            this._ShowSettingsNotices([result.completionNotice])
+        result := SettingsService.ResetDraftHotkeys(this.GetDraft())
+        this._UpdateHotkeyControlsFromDraft()
+        this._UpdateCustomControlsFromDraft()
+        this._ReevaluateModifiedState()
         return result
     }
 
