@@ -193,7 +193,7 @@
 ### 回归
 
 - [x] 设置窗口保存成功、应用成功、取消及语言切换重建仍正常，无新增错误弹窗或 `[EventBus] 事件回调异常` 日志；相关流程的既有结果不回归。**本轮复核了保存成功、取消与托盘重开；应用成功与语言重建路径未改，沿用前轮已通过结果，未单独重跑。**
-- [x] 文档核对：`AGENTS.md` 不再声称 GUI 读取 `Get*()` 工作副本，改为运行时读已提交快照、窗口只编辑 `SettingsDraft`；`docs/design/key_designs_ui.md` 与 `docs/design/module_responsibilities.md` 已记录 `GuiManager.Hide()` 关闭 `CustomKeyEditor`；`src/lib/ui/gui.ahk` 的 `_OnSettingsApplied` 分支中不再有 `; 同上` 注释。
+- [x] 文档核对：`AGENTS.md` 不再声称 GUI 读取 `Get*()` 工作副本，改为运行时读已提交快照、窗口只编辑 `SettingsDraft`；`docs/for_agents/key_designs_ui.md` 与 `docs/for_agents/module_responsibilities.md` 已记录 `GuiManager.Hide()` 关闭 `CustomKeyEditor`；`src/lib/ui/gui.ahk` 的 `_OnSettingsApplied` 分支中不再有 `; 同上` 注释。
 
 ### 追加实测结果（2026-12-17）
 

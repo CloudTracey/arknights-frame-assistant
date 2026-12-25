@@ -163,7 +163,7 @@ PR表现为：
 ├── .vscode/                      # 编辑器配置
 │   └── settings.json             # 统一编码/行尾/缩进，避免 PR 噪音
 ├── docs/                         # 文档
-│   ├── design/                   # 架构与设计参考分册（改到对应模块时再读）
+│   ├── for_agents/               # Agent 参考资料分册（改到对应模块时再读）
 │   │   ├── README.md             # 分册索引
 │   │   ├── module_responsibilities.md # 启动流程与模块职责表
 │   │   ├── key_designs_hotkey.md # 热键/注入/透传/关卡检测/多区服
