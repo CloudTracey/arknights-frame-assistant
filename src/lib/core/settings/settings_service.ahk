@@ -1,5 +1,5 @@
 ; == 设置服务 ==
-; 配置写入唯一入口（单键写口 UpdatePersistedValue），负责配置加载/保存/应用/重置的编排。
+; 配置写入唯一入口（单键写口 UpdatePersistedValue），负责配置加载、提交与草稿操作编排。
 
 class SettingsSubmission {
     __New(draft, isApply, baseCommitted, baseVersion, phase) {
@@ -22,7 +22,7 @@ class SettingsService {
     static STATUS_NOT_COMMITTED := "not_committed"
     static STATUS_COMMITTED := "committed"
     static STATUS_COMMITTED_WITH_FAILURES := "committed_with_failures"
-    static STATUS_RESET := "reset"
+    static STATUS_DRAFT_RESET := "draft_reset"
     static STATUS_CANCELLED := "cancelled"
     static STATUS_NOT_WRITTEN := "not_written"
     static NOTICE_INFO := "info"
@@ -41,7 +41,6 @@ class SettingsService {
     static _RuntimeApplyDomains := ["theme", "console", "language", "frame_rate", "timing",
         "hover", "hotkeys", "level_guard", "game_state"]
     static _StartupApplyDomains := ["theme", "console", "language", "timing", "hover", "level_guard"]
-    static _ResetApplyDomains := ["console", "language", "timing", "hover", "hotkeys", "level_guard"]
 
     ; 当前已提交配置的只读快照
     static GetCommitted() {
@@ -347,28 +346,12 @@ class SettingsService {
         return result
     }
 
-    ; 重置按键为默认值
-    static Reset() {
-        EventBus.Publish("HotkeyOff")        ; Legacy
-        EventBus.Publish("UnsetSwitchKey")   ; Legacy
-        EventBus.Publish("SettingsSaveStarting")
-        Config.ResetHotkeyToDefaults()
-        saveResult := Config.SaveHotkeysToIni()
-        if (!saveResult.success) {
-            Logger.Warn("Settings", "重置按键并保存中止：" saveResult.message)
-            HotkeyService.RestoreAfterSaveFailure()
-            return this._SubmissionResult(this.STATUS_NOT_COMMITTED,
-                [this._Notice(this.NOTICE_ERROR, I18n.T("设置保存失败"), saveResult.message)])
-        }
-        this._ReplaceCommitted(this._Committed.WithHotkeys(Config.AllHotkeys, Config.GetCustom("SwitchHotkey")))
-        failedDomains := this._ApplyRuntimeSettings(this._ResetApplyDomains)
-        Logger.Info("Settings", "已重置按键并保存默认设置")
-        result := this._SubmissionResult(failedDomains.Length > 0 ? this.STATUS_COMMITTED_WITH_FAILURES : this.STATUS_RESET)
-        result.committed := this._Committed
-        result.failedDomains := failedDomains
-        if (failedDomains.Length > 0)
-            result.completionNotice := this.BuildApplyFailureNotice(failedDomains, false)
-        return result
+    ; 仅把草稿中的非自定义热键与切换键重置为默认值
+    static ResetDraftHotkeys(draft) {
+        for key, defaultValue in HotkeySchema.GetDefaultHotkeys()
+            draft.SetHotkey(key, defaultValue)
+        draft.SetCustom("SwitchHotkey", Config.GetDefaultSwitchHotkey())
+        return this._SubmissionResult(this.STATUS_DRAFT_RESET)
     }
 
     ; 内部：开始一次保存/应用并捕获基线草稿、快照与版本
@@ -813,7 +796,7 @@ class SettingsService {
 
     ; 内部：设置命令的结构化结果与待显示提示
     static _SubmissionResult(status, notices := []) {
-        success := (status = this.STATUS_COMMITTED || status = this.STATUS_RESET || status = this.STATUS_CANCELLED)
+        success := (status = this.STATUS_COMMITTED || status = this.STATUS_DRAFT_RESET || status = this.STATUS_CANCELLED)
         result := {
             success: success,
             committed: "",
