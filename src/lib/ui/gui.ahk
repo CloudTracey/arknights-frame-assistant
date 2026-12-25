@@ -159,13 +159,13 @@ class GuiManager {
         }
     }
 
-    ; 处理设置窗口标题栏关闭按钮和 Alt+F4
+    ; 处理设置窗口标题栏关闭按钮
     static _HandleWindowClose(*) {
         if (SettingsService.GetCommitted().GetImportant("ExitOnWindowClose") == "1") {
             ExitApp()
             return
         }
-        EventBus.Publish("SettingsCancelRequested")
+        this._CancelSettings()
     }
 
     ; 创建所有控件（传奇古法手工硬编码）
@@ -1006,18 +1006,18 @@ class GuiManager {
 
         this.BtnDefaultHotkeys := Theme.Add(this.MainGui, "Button", "x" BtnX_DefaultHotkeys " ys+15 w" this.BtnW " h32",
             I18n.T("重置按键")) ; 仅在按键相关标签下显示
-        this.BtnDefaultHotkeys.OnEvent("Click", (*) => EventBus.Publish("SettingsResetRequested"))
+        this.BtnDefaultHotkeys.OnEvent("Click", (*) => this._OnResetHotkeysClick())
         StatusBarHints.Register(this.BtnDefaultHotkeys, "恢复除自定义按键外的全部按键设置为默认值")
         this.NotOtherControls.Push(this.BtnDefaultHotkeys)
 
         this.BtnSave := Theme.Add(this.MainGui, "Button", "x" BtnX_Save " yp w" this.BtnW " h32 Default Disabled", I18n.T("保存并关闭"))
-        this.BtnSave.OnEvent("Click", (*) => EventBus.Publish("SettingsSaveRequested", {draft: this.GetDraft().Clone()}))
+        this.BtnSave.OnEvent("Click", (*) => this._SubmitSettings(false))
         StatusBarHints.Register(this.BtnSave, "保存全部修改并关闭设置窗口")
         this.BtnApply := Theme.Add(this.MainGui, "Button", "x" BtnX_Apply " yp w" this.BtnW " h32 Default Disabled", I18n.T("应用设置"))
-        this.BtnApply.OnEvent("Click", (*) => EventBus.Publish("SettingsApplyRequested", {draft: this.GetDraft().Clone()}))
+        this.BtnApply.OnEvent("Click", (*) => this._SubmitSettings(true))
         StatusBarHints.Register(this.BtnApply, "保存全部修改并立即生效（窗口不关闭）")
         this.BtnCancel := Theme.Add(this.MainGui, "Button", "x" BtnX_Cancel " yp w" this.BtnW " h32", I18n.T("取消"))
-        this.BtnCancel.OnEvent("Click", (*) => EventBus.Publish("SettingsCancelRequested"))
+        this.BtnCancel.OnEvent("Click", (*) => this._CancelSettings())
         StatusBarHints.Register(this.BtnCancel, "放弃本次未保存的修改并关闭窗口")
         ; 底部提示宽度按当前语言最长文案动态计算，且避免与左侧"重置按键"按钮重叠
         hintUnsavedW := Max(Metrics.TextWidth(I18n.T("存在按键冲突")), Metrics.TextWidth(I18n.T("修改尚未保存或应用")), Metrics.TextWidth(I18n.T("修改尚未保存或应用！"))) + 10
@@ -1143,14 +1143,6 @@ class GuiManager {
         this._ReevaluateModifiedState()
     }
 
-    ; 冲突检测投影：Array<{Index, Key, Type}>
-    static _ProjectCustomHotkeys() {
-        result := []
-        for i, entry in this.GetDraft().GetCustomHotkeys()
-            result.Push({Index: i, Key: entry.Key, Type: entry.Type})
-        return result
-    }
-
     ; 内部：更新其他控件值（从草稿）
     static _UpdateImportantControlsFromDraft() {
         draft := this.GetDraft()
@@ -1233,11 +1225,8 @@ class GuiManager {
         EventBus.Subscribe("HotkeyStateChanged", (data) => this._OnHotkeyStateChanged(data))
         EventBus.Subscribe("HotkeyGroupChanged", (data) => this._OnHotkeyGroupChanged(data))
         EventBus.Subscribe("SwitchKeyChanged", (data) => this._OnSwitchKeyChanged(data))
-        EventBus.Subscribe("SettingsSaved", (data) => this._OnSettingsSaved(data))
-        EventBus.Subscribe("SettingsApplied", (data) => this._OnSettingsApplied(data))
-        EventBus.Subscribe("SettingsCancelled", (*) => this._OnSettingsCancelled())
-        EventBus.Subscribe("SettingsReset", (*) => this._OnSettingsReset())
         EventBus.Subscribe("SettingsChanged", (data) => this._OnSettingsChanged(data))
+        EventBus.Subscribe("SettingsRuntimeApplyCompleted", (data) => this._OnSettingsRuntimeApplyCompleted(data))
         EventBus.Subscribe("AutoBeginToggleCompleted", (data) => this._OnAutoBeginToggleCompleted(data))
         EventBus.Subscribe("GamePathDetected", (data) => this._OnGamePathDetected(data))
         EventBus.Subscribe("ConsoleOpened", (*) => this._OnConsoleOpened())
@@ -1331,56 +1320,96 @@ class GuiManager {
             A_TrayMenu.Rename("2&", I18n.T("启用/禁用热键") "(" KeyFormat.VirtualNewkeyFormat(data.key) ")")
     }
 
-    ; 处理设置保存
-    static _OnSettingsSaved(data) {
-        this._Draft := SettingsDraft.FromCommitted(data.committed)
+    ; 直接提交草稿，并按结构化结果处理确认、提示与成功后的窗口状态
+    static _SubmitSettings(isApply) {
+        localeBeforeSubmit := I18n.GetCurrent()
+        result := isApply
+            ? SettingsService.Apply(this.GetDraft())
+            : SettingsService.Save(this.GetDraft())
+        while (result.status = SettingsService.STATUS_CONFIRMATION_REQUIRED) {
+            this._ShowSettingsNotices(result.notices)
+            accepted := MessageBox.Confirm(result.confirmation.message, result.confirmation.title) = "Yes"
+            result := SettingsService.ResumeSubmission(result.pending, accepted)
+        }
+        this._ShowSettingsNotices(result.notices)
+        if (SettingsService.IsCommittedStatus(result.status)) {
+            if (I18n.GetCurrent() != localeBeforeSubmit)
+                this._LanguageChanged := true
+            try {
+                this._ApplyCommittedSettings(isApply)
+            } catch Error as e {
+                result.failedDomains.Push({
+                    domain: "settings_window",
+                    label: I18n.T("设置窗口"),
+                    message: e.Message
+                })
+                result.status := SettingsService.STATUS_COMMITTED_WITH_FAILURES
+                result.success := false
+                result.completionNotice := SettingsService.BuildApplyFailureNotice(result.failedDomains, isApply)
+                Logger.Exception("Gui", e, "运行态应用配置失败：domain=settings_window")
+            }
+            if IsObject(result.completionNotice)
+                this._ShowSettingsNotices([result.completionNotice])
+        }
+        return result
+    }
+
+    ; 显示设置协调边界随结果返回的提示
+    static _ShowSettingsNotices(notices) {
+        for notice in notices {
+            if (notice.kind = SettingsService.NOTICE_ERROR)
+                MessageBox.Error(notice.message, notice.title)
+            else if (notice.kind = SettingsService.NOTICE_WARNING)
+                MessageBox.Warning(notice.message, notice.title)
+            else
+                MessageBox.Info(notice.message, notice.title)
+        }
+    }
+
+    ; 成功后以提交结果回显草稿与控件，并按保存/应用决定窗口状态
+    static _ApplyCommittedSettings(isApply) {
+        this._Draft := SettingsService.CreateDraft()
         if (this._LanguageChanged) {
             this._LanguageChanged := false
-            this.Hide()
-            this.Rebuild()
-            this._ReevaluateModifiedState()
-            this.Hide()
+            if (isApply) {
+                this.Rebuild()
+                this.Show()
+            } else {
+                this.Hide()
+                this.Rebuild()
+                this._ReevaluateModifiedState()
+                this.Hide()
+            }
             return
         }
         this._LoadDraftIntoControls()
         this.CommitTabSettings()
         this._ReevaluateModifiedState()
-        this.Hide()
+        if !isApply
+            this.Hide()
     }
 
-    ; 处理设置应用
-    static _OnSettingsApplied(data) {
-        this._Draft := SettingsDraft.FromCommitted(data.committed)
-        if (this._LanguageChanged) {
-            this._LanguageChanged := false
-            this.Rebuild()
-            this.Show()
-            return
-        }
-        this._LoadDraftIntoControls()
-        this.CommitTabSettings()
-        this._ReevaluateModifiedState()
-    }
-
-    ; 处理设置取消
-    static _OnSettingsCancelled() {
+    ; 取消设置修改并丢弃窗口草稿
+    static _CancelSettings() {
+        result := SettingsService.Cancel()
+        if (!result.success)
+            return result
         this._Draft := SettingsService.CreateDraft()
         this._LoadDraftIntoControls()
         this._ReevaluateModifiedState()
         this.Hide()
+        return result
     }
 
-    ; 处理按键重置
-    static _OnSettingsReset() {
-        draft := this.GetDraft()
-        committed := SettingsService.GetCommitted()
-        for key, value in committed.GetHotkeys()
-            draft.SetHotkey(key, value)
-        draft.SetCustom("SwitchHotkey", committed.GetCustom("SwitchHotkey"))
+    ; 确认后只重置当前草稿中的非自定义热键与切换键
+    static _OnResetHotkeysClick() {
+        if (MessageBox.Confirm(I18n.T("  确定重置*所有*非自定义按键为默认设置吗 ？"), I18n.T("重置按键设置")) != "Yes")
+            return
+        result := SettingsService.ResetDraftHotkeys(this.GetDraft())
         this._UpdateHotkeyControlsFromDraft()
         this._UpdateCustomControlsFromDraft()
-        this._RefreshCustomHotkeyRows()
         this._ReevaluateModifiedState()
+        return result
     }
 
     ; 处理单键设置变更
@@ -1396,6 +1425,12 @@ class GuiManager {
             Logger.Warn("Gui", "同步单键设置变更失败：" e.Message)
         }
         this._ReevaluateModifiedState()
+    }
+
+    ; 单键已提交但运行域应用配置失败时提示失败域
+    static _OnSettingsRuntimeApplyCompleted(data) {
+        if (data.failedDomains.Length > 0)
+            this._ShowSettingsNotices([SettingsService.BuildApplyFailureNotice(data.failedDomains, false)])
     }
 
     ; 单键写入前该路径字段是否已有未保存草稿
@@ -1519,13 +1554,17 @@ class GuiManager {
             this.RunningClientsText.Value := this._BuildRunningClientsText()
     }
 
-    ; 处理游戏路径检测到事件：仅在 GamePath 为空时填充，避免覆盖用户已有默认启动路径
+    ; 「识别游戏路径」成功后用最新已提交路径覆盖窗口中的路径字段草稿
     static _OnGamePathDetected(data) {
-        if (IsObject(this._Draft) && data.path != ""
-            && SettingsService.GetCommitted().GetImportant("GamePath") = ""
-            && this.GetDraft().GetImportant("GamePath") = "") {
-            this.SetControlValue("GamePath", data.path)
-            this.TrackChange("GamePath")
+        if (IsObject(this._Draft)) {
+            committed := SettingsService.GetCommitted()
+            for entry in ServerProfile.AllGamePathEntries() {
+                value := committed.GetImportant(entry.key)
+                if (entry.key = "GamePath" && value = "" && data.path != "")
+                    value := data.path
+                this.SetControlValue(entry.key, value)
+                this.TrackChange(entry.key)
+            }
         }
         this._RefreshServerPathsText()
     }
@@ -1677,11 +1716,7 @@ class GuiManager {
     ; 重新计算冲突并增量标红冲突输入框，避免全量控件闪烁。
     static RefreshHotkeyConflicts() {
         draft := this.GetDraft()
-        result := HotkeyConflictValidator.FindAll(
-            draft.GetHotkeys(),
-            draft.GetCustomSettings(),
-            this._ProjectCustomHotkeys()
-        )
+        result := HotkeyConflictValidator.FindAllInDraft(draft)
 
         ; 构建本次冲突控件集合
         newConflicted := Map()

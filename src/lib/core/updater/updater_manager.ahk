@@ -58,7 +58,7 @@ class Updater {
                 dismissedVersion := SettingsService.GetCommitted().GetImportant("LastDismissedVersion")
                 if (dismissedVersion != "") {
                     saveResult := SettingsService.UpdatePersistedValue("LastDismissedVersion", "")
-                    if (!saveResult.success) {
+                    if (!saveResult.committed) {
                         Logger.Warn("Updater", "清除已忽略版本记录失败：" saveResult.message)
                         MessageBox.Warning(I18n.T("当前版本已是最新，但忽略版本记录未能清除：`n{1}", saveResult.message), I18n.T("配置未保存"))
                     }
@@ -289,7 +289,9 @@ class Updater {
         saveResult := SettingsService.UpdatePersistedValue("LastDismissedVersion", data.remoteVersion)
 
         ; 显示提示
-        if (saveResult.success)
+        if (saveResult.status = SettingsService.STATUS_COMMITTED_WITH_FAILURES)
+            return
+        else if (saveResult.success)
             MessageBox.Info(I18n.T("已忽略版本 {1} 的更新提示。`n`n下次自动检查更新时将不再提示此版本。", data.remoteVersion), I18n.T("已忽略"))
         else
             MessageBox.Warning(I18n.T("已关闭本次更新提示，但忽略状态未能写入配置：`n{1}", saveResult.message), I18n.T("配置未保存"))

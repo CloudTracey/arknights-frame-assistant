@@ -40,11 +40,12 @@
 
 ### 设置
 
+保存、应用、取消、重置由 `GuiManager` 直接调用 `SettingsService` 并消费结构化结果（重置只修改当前设置草稿，不写盘也不刷新运行态）；`SettingsSaveRequested` / `SettingsApplyRequested` / `SettingsCancelRequested` / `SettingsResetRequested` 命令事件与 `SettingsCancelled` 事件已移除。保存/应用和单键写入后的运行态刷新由设置协调边界显式逐域应用配置并汇总 `failedDomains`，不再发布 `SettingsSaved`/`SettingsApplied`/`SettingsReset` 事件。
+
 | 事件 | 说明 |
 |------|------|
-| `SettingsSaveRequested` / `SettingsApplyRequested` / `SettingsCancelRequested` / `SettingsResetRequested` | 设置命令；保存/应用携带 `{draft: 窗口当前设置草稿的副本}` |
-| `SettingsSaved` / `SettingsApplied` / `SettingsCancelled` / `SettingsReset` | 设置事实；保存/应用携带 `{success: true, committed: 新已提交快照}` |
-| `SettingsChanged` | 单键设置已持久化并替换进已提交配置；payload 为 `{key, value, previousValue}`（`previousValue` 为写入前的已提交值）；已迁移的运行缓存据此按快照刷新，窗口据此同步草稿与控件并重算真实差异 |
+| `SettingsChanged` | 单键设置已持久化并替换进已提交配置；payload 为 `{key, value, previousValue}`（`previousValue` 为写入前的已提交值）；仅界面据此同步草稿与控件并重算真实差异，运行域不再订阅 |
+| `SettingsRuntimeApplyCompleted` | 单键设置完成显式运行域应用配置后的事实；payload 为 `{success, failedDomains}`；仅界面据此在 `failedDomains` 非空时显示失败域警告 |
 | `SettingsSaveStarting` | 保存前通知 |
 | `AutoBeginToggleCompleted` | 自动暂停或自动二倍速开关切换结果（`key`、`success`、`value`，界面层据此显示托盘反馈） |
 
@@ -85,6 +86,6 @@
 | 工具 | 命令 | 何时必须运行 |
 |------|------|--------------|
 | `tools/layer_check.py` | `python -X utf8 tools/layer_check.py --baseline KNOWN_VIOLATIONS` | 涉及跨模块引用或 include 顺序的改动 |
-| `tools/config_read_check.py` | `python -X utf8 tools/config_read_check.py`（规则自测：`python -X utf8 tools/test_config_read_check.py`） | 涉及运行时读取设置、旧工作副本读写、配置存储或迁移白名单的改动（已接入 CI） |
+| `tools/config_read_check.py` | `python -X utf8 tools/config_read_check.py`（规则自测：`python -X utf8 tools/test_config_read_check.py`） | 涉及运行时读取设置、配置存储、旧配置入口/工作副本字段或迁移的改动（已接入 CI） |
 | `tools/event_contract_check.py` | `python -X utf8 tools/event_contract_check.py` | 涉及 `EventBus.Publish/Subscribe` 的改动（已接入 CI） |
 | `tools/i18n_check.py` | `python -X utf8 tools/i18n_check.py` | 涉及文案或语言资源的改动 |

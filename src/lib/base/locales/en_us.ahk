@@ -69,6 +69,7 @@ class LocaleEnUS {
         "游戏窗口未激活时允许鼠标悬停在窗口上触发热键", "Allow hover operation when game window is inactive",
         "前进 {1}ms", "Advance {1}ms",
         "存在按键冲突", "Key conflict exists",
+        "检测到热键冲突：`n{1}`n`n请先修改冲突的按键后再保存或应用。", "Key conflicts detected:`n{1}`n`nResolve the conflicting keys before saving or applying.",
         "修改尚未保存或应用", "Changes not saved or applied",
         "自动", "Auto",
         "中文（简体）", "Chinese (Simplified)",
@@ -242,6 +243,7 @@ class LocaleEnUS {
         "正在清理临时文件...", "Cleaning temporary files...",
         "更新公告已关闭，但忽略状态未能保存。下次启动可能会再次显示，请检查 Settings.ini 的写入权限。", "Changelog prompt was dismissed, but the dismiss state could not be saved. It may show again on next start. Check Settings.ini write permission.",
         "设置保存失败", "Failed to Save Settings",
+        "设置在提交过程中已发生变化，请重新保存或应用。", "Settings changed while this submission was in progress. Save or apply again.",
         "GitHub Token验证失败：{1}`n`n是否仍要保存此Token？", "GitHub Token validation failed: {1}`n`nSave this Token anyway?",
         "Token验证失败", "Token Validation Failed",
         "GitHub Token验证成功！`n用户: {1}`nAPI配额: {2}", "GitHub Token validated successfully!`nUser: {1}`nAPI quota: {2}",
@@ -274,6 +276,13 @@ class LocaleEnUS {
     )
     ; 超过 AHK 单条静态声明约 19KB 上限，新增键拆分到 Data2（I18n 会按 Data → Data2 顺序查找）
     static Data2 := Map(
+        "帧操时序", "Frame timing",
+        "热键绑定", "Hotkey bindings",
+        "游戏运行记录", "Game run record",
+        "设置窗口", "Settings window",
+        "设置已保存，但部分功能未生效", "Settings saved, but some features did not take effect",
+        "设置已应用，但部分功能未生效", "Settings applied, but some features did not take effect",
+        "配置文件与已提交配置已更新，但以下功能未能刷新：`n{1}`n`n请重试保存或应用，或重启 AFA。", "The config file and committed settings were updated, but these features could not refresh:`n{1}`n`nTry saving or applying again, or restart AFA.",
         "无法读取当前用户账户名，错误码：{1}", "Could not read the current user account name; error code: {1}",
         "进程创建审核已启用。", "Process creation audit has been enabled.",
         "无法解析 Windows 进程创建审核标识", "Could not parse the Windows process creation audit identifier",
@@ -443,7 +452,6 @@ class LocaleEnUS {
         "编辑按键", "Edit Key",
         "按键命名", "Name",
         "按键类型", "Key Type",
-        "保存", "Save",
         "按键名称不能超过 50 个字符", "Key name cannot exceed 50 characters",
         "按键名称不能包含引号或反斜杠", "Key name cannot contain quotes or backslashes",
         "自定义按键参数错误", "Custom key parameter error",
