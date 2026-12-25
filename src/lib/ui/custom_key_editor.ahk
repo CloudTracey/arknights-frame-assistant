@@ -53,7 +53,7 @@ class CustomKeyEditor {
 
         btnDelete := Theme.Add(this.GuiObj, "Button", "x20 y+14 w80 h28", I18n.T("删除"))
         btnDelete.OnEvent("Click", (*) => this._OnDelete())
-        btnSave := Theme.Add(this.GuiObj, "Button", "x270 yp w80 h28 Default", I18n.T("保存"))
+        btnSave := Theme.Add(this.GuiObj, "Button", "x270 yp w80 h28 Default", I18n.T("确定"))
         btnSave.OnEvent("Click", (*) => this._OnSave())
         btnCancel := Theme.Add(this.GuiObj, "Button", "x360 yp w80 h28", I18n.T("取消"))
         btnCancel.OnEvent("Click", (*) => this._OnCancel())
