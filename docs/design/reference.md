@@ -40,7 +40,7 @@
 
 ### 设置
 
-保存、应用、取消、重置由 `GuiManager` 直接调用 `SettingsService` 并消费结构化结果；`SettingsSaveRequested` / `SettingsApplyRequested` / `SettingsCancelRequested` / `SettingsResetRequested` 命令事件与 `SettingsCancelled` 事件已移除。保存/应用/重置和单键写入后的运行态刷新由设置协调边界显式逐域应用配置并汇总 `failedDomains`，不再发布 `SettingsSaved`/`SettingsApplied`/`SettingsReset` 事件。
+保存、应用、取消、重置由 `GuiManager` 直接调用 `SettingsService` 并消费结构化结果（重置只修改当前设置草稿，不写盘也不刷新运行态）；`SettingsSaveRequested` / `SettingsApplyRequested` / `SettingsCancelRequested` / `SettingsResetRequested` 命令事件与 `SettingsCancelled` 事件已移除。保存/应用和单键写入后的运行态刷新由设置协调边界显式逐域应用配置并汇总 `failedDomains`，不再发布 `SettingsSaved`/`SettingsApplied`/`SettingsReset` 事件。
 
 | 事件 | 说明 |
 |------|------|
