@@ -2,10 +2,10 @@
 # -*- coding: utf-8 -*-
 """AFA 旧配置工作副本读写入口静态边界检查。
 
-运行时只能通过 SettingsService.GetCommitted() 查询已提交配置；配置存储
-src/lib/base/config.ahk 内部读取文件、以及迁移期间登记的白名单文件例外。
-普通源码出现受限配置读取/工作副本写入入口或直接调用 IniRead 即失败；main.ahk 的
-ReadStartupLanguage 启动预读除外。
+运行时只能通过 SettingsService.GetCommitted() 查询已提交配置；仅配置存储
+src/lib/base/config.ahk 可以读取设置文件并解释其格式。普通源码出现旧读取入口、
+旧工作副本引用/写入入口或直接调用 IniRead 即失败；main.ahk 的 ReadStartupLanguage
+启动预读与设置协调边界初始化时的 LoadSettings 除外。
 """
 
 from __future__ import annotations
@@ -19,9 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SRC = ROOT / "src"
 
 CONFIG_STORAGE_PATH = "lib/base/config.ahk"
-LEGACY_READ_WHITELIST = {
-    "lib/core/settings/settings_service.ahk",
-}
+LEGACY_READ_WHITELIST = set()
 
 LEGACY_READ_MEMBERS = frozenset(
     {
@@ -38,9 +36,16 @@ LEGACY_READ_MEMBERS = frozenset(
         "ReadCustomHotkeys",
         "LoadFromIni",
         "CustomHotkeyCount",
+        "_HotkeySettings",
+        "_ImportantSettings",
+        "_CustomSettings",
+        "_CustomHotkeySettings",
+        "_IsLoaded",
     }
 )
 STARTUP_ONLY_READ_MEMBERS = frozenset({"ReadStartupLanguage"})
+INITIAL_LOAD_MEMBERS = frozenset({"LoadSettings"})
+SETTINGS_SERVICE_PATH = "lib/core/settings/settings_service.ahk"
 LEGACY_WRITE_MEMBERS = frozenset(
     {
         "SetHotkey",
@@ -52,23 +57,20 @@ LEGACY_WRITE_MEMBERS = frozenset(
         "ResetHotkeyToDefaults",
         "SaveHotkeysToIni",
         "ReplaceWorkingCopy",
+        "SaveToIni",
+        "LoadDefaults",
     }
 )
-_CONFIG_READ_RE = re.compile(
-    r"\bConfig\s*\.\s*("
-    + "|".join(
-        sorted(LEGACY_READ_MEMBERS | STARTUP_ONLY_READ_MEMBERS, key=lambda name: (-len(name), name))
-    )
-    + r")\b",
-    re.IGNORECASE,
-)
-_CONFIG_WRITE_RE = re.compile(
-    r"\bConfig\s*\.\s*("
-    + "|".join(sorted(LEGACY_WRITE_MEMBERS, key=lambda name: (-len(name), name)))
-    + r")\b",
-    re.IGNORECASE,
-)
+def _config_member_pattern(members: frozenset[str]) -> re.Pattern[str]:
+    alternation = "|".join(sorted(members, key=lambda name: (-len(name), name)))
+    return re.compile(r"\bConfig\s*\.\s*(" + alternation + r")\b", re.IGNORECASE)
+
+
+_CONFIG_READ_RE = _config_member_pattern(LEGACY_READ_MEMBERS | STARTUP_ONLY_READ_MEMBERS)
+_CONFIG_INITIAL_LOAD_RE = _config_member_pattern(INITIAL_LOAD_MEMBERS)
+_CONFIG_WRITE_RE = _config_member_pattern(LEGACY_WRITE_MEMBERS)
 _DIRECT_INI_READ_RE = re.compile(r"\bIniRead\s*\(", re.IGNORECASE)
+_INITIALIZER_DECL_RE = re.compile(r"^    static\s+Initialize\s*\([^)]*\)\s*\{")
 
 
 def _strip_comments_and_strings(text: str) -> list[str]:
@@ -111,6 +113,29 @@ def _strip_comments_and_strings(text: str) -> list[str]:
     return lines
 
 
+def _is_inside_initialize(lines: list[str], lineno: int) -> bool:
+    """判断 1-based 行号是否位于 SettingsService.Initialize() 方法体内。"""
+    for start, line in enumerate(lines):
+        if not _INITIALIZER_DECL_RE.match(line):
+            continue
+        depth = 0
+        for end in range(start, len(lines)):
+            depth += lines[end].count("{") - lines[end].count("}")
+            if depth <= 0:
+                return start < lineno <= end + 1
+        return lineno > start
+    return False
+
+
+def _find_config_members(
+    code: str, pattern: re.Pattern[str]
+) -> list[tuple[int, str]]:
+    return [
+        (code.count("\n", 0, match.start()) + 1, match.group(1))
+        for match in pattern.finditer(code)
+    ]
+
+
 def scan_source(rel_path: str, text: str) -> list[tuple[int, str]]:
     """返回源码中的旧配置读取入口 (行号, 成员名)。"""
     rel_path = rel_path.replace("\\", "/")
@@ -120,19 +145,20 @@ def scan_source(rel_path: str, text: str) -> list[tuple[int, str]]:
     if rel_path.casefold() in exempt_paths:
         return []
 
-    code = "\n".join(_strip_comments_and_strings(text))
+    code_lines = _strip_comments_and_strings(text)
+    code = "\n".join(code_lines)
     violations: list[tuple[int, str]] = []
-    for match in _CONFIG_READ_RE.finditer(code):
-        member = match.group(1)
+    for lineno, member in _find_config_members(code, _CONFIG_READ_RE):
         if (rel_path.casefold() == "main.ahk"
             and member.casefold() == "readstartuplanguage"):
             continue
-        lineno = code.count("\n", 0, match.start()) + 1
         violations.append((lineno, member))
-    for match in _CONFIG_WRITE_RE.finditer(code):
-        member = match.group(1)
-        lineno = code.count("\n", 0, match.start()) + 1
+    for lineno, member in _find_config_members(code, _CONFIG_INITIAL_LOAD_RE):
+        if (rel_path.casefold() == SETTINGS_SERVICE_PATH
+            and _is_inside_initialize(code_lines, lineno)):
+            continue
         violations.append((lineno, member))
+    violations.extend(_find_config_members(code, _CONFIG_WRITE_RE))
     for match in _DIRECT_INI_READ_RE.finditer(code):
         lineno = code.count("\n", 0, match.start()) + 1
         violations.append((lineno, "IniRead"))
@@ -173,7 +199,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL: config read boundary check found {len(violations)} violation(s)")
         for violation in violations:
             print("  " + violation)
-        print("运行时请查询 SettingsService.GetCommitted()，窗口请使用 SettingsDraft；迁移白名单登记在 tools/config_read_check.py")
+        print("运行时请查询 SettingsService.GetCommitted()，窗口请使用 SettingsDraft；仅配置存储与启动/提交边界可访问设置文件")
         return 1
 
     print("PASS: config read boundary check passed")

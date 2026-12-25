@@ -38,6 +38,21 @@ class ConfigReadCheckTests(unittest.TestCase):
                 )
                 self.assertEqual(len(violations), 1)
 
+    def test_flags_legacy_working_copy_fields(self) -> None:
+        expressions = [
+            "Config._HotkeySettings",
+            "Config._ImportantSettings",
+            "Config._CustomSettings",
+            "Config._CustomHotkeySettings",
+            "Config._IsLoaded",
+        ]
+        for expression in expressions:
+            with self.subTest(expression=expression):
+                violations = config_read_check.scan_source(
+                    "lib/core/example.ahk", f"value := {expression}\n"
+                )
+                self.assertEqual(len(violations), 1)
+
     def test_flags_legacy_working_copy_writes(self) -> None:
         expressions = [
             'Config.SetHotkey("x", "a")',
@@ -49,6 +64,8 @@ class ConfigReadCheckTests(unittest.TestCase):
             "Config.ResetHotkeyToDefaults()",
             "Config.SaveHotkeysToIni()",
             "Config.ReplaceWorkingCopy(draft)",
+            "Config.SaveToIni(settings)",
+            "Config.LoadDefaults()",
         ]
         for expression in expressions:
             with self.subTest(expression=expression):
@@ -77,23 +94,51 @@ class ConfigReadCheckTests(unittest.TestCase):
         self.assertEqual(violations, [(1, "GetImportant")])
 
     def test_allows_config_storage(self) -> None:
-        source = 'value := Config.GetImportant("x")\nreturn Config.AllHotkeys\n'
+        source = "\n".join(
+            [
+                'value := Config.GetImportant("x")',
+                "return Config.AllHotkeys",
+                "copy := Config._HotkeySettings",
+                "loaded := Config._IsLoaded",
+                'Config.SaveToIni(settings)',
+            ]
+        )
         self.assertEqual(config_read_check.scan_source("lib/base/config.ahk", source), [])
 
-    def test_allows_registered_migration_whitelist_only(self) -> None:
+    def test_rejects_legacy_reads_from_settings_service(self) -> None:
+        self.assertEqual(config_read_check.LEGACY_READ_WHITELIST, set())
         self.assertEqual(
-            config_read_check.LEGACY_READ_WHITELIST,
-            {
+            config_read_check.scan_source(
                 "lib/core/settings/settings_service.ahk",
-            },
+                'value := Config.GetImportant("x")\n',
+            ),
+            [(1, "GetImportant")],
         )
-        for rel_path in config_read_check.LEGACY_READ_WHITELIST:
+
+    def test_allows_initial_store_load_only_inside_initialize(self) -> None:
+        source = "\n".join(
+            [
+                "class SettingsService {",
+                "    static Initialize() {",
+                "        values := Config.LoadSettings()",
+                "    }",
+                "    static Later() {",
+                "        values := Config.LoadSettings()",
+                "    }",
+                "}",
+            ]
+        )
+        self.assertEqual(
+            config_read_check.scan_source(
+                "lib/core/settings/settings_service.ahk", source
+            ),
+            [(6, "LoadSettings")],
+        )
+        for rel_path in ("lib/core/example.ahk", "main.ahk"):
             with self.subTest(rel_path=rel_path):
                 self.assertEqual(
-                    config_read_check.scan_source(
-                        rel_path, 'value := Config.GetImportant("x")\n'
-                    ),
-                    [],
+                    config_read_check.scan_source(rel_path, source),
+                    [(3, "LoadSettings"), (6, "LoadSettings")],
                 )
 
     def test_ignores_comments_string_literals_and_lookalike_names(self) -> None:
