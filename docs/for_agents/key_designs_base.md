@@ -126,9 +126,9 @@
 
 ## 双源更新与自动降级
 
-更新系统支持 GitHub API 和国内源（腾讯云 COS+CDN）两源，`UpdateSource` 选首选源，失败自动降级备选源（`token_invalid`/`rate_limited` 静默降级）。版本检查只读取轻量版本清单：国内源用 `/stable/latest.json`、`/beta/latest.json`（`version`/`downloadUrl`/`sha256`/`date`），缺失或无效时回退旧版 `version.json`；GitHub 正式版用 `/releases/latest`，测试版用 `/releases?per_page=100` 找最高 SemVer。旧 `version.json`（含全量 `releases`）继续保留给旧客户端。日志只在更新弹窗将展示或用户点开公告且缓存未覆盖目标版本时按需获取，来源跟随实际更新源（失败换另一源），不再随每次检查下载。发布 Action（`.github/workflows/release-sync.yml`）自动同步 exe、旧 `version.json`、轻量清单与全渠道共用的 `/changelog.json` 到 COS。
+更新系统支持 GitHub API 和国内源（腾讯云 COS+CDN）两源，`UpdateSource` 选首选源，失败自动降级备选源（`token_invalid`/`rate_limited` 静默降级）。版本检查只读取轻量版本清单：国内源用 `/stable/latest.json`、`/beta/latest.json`（`version`/`downloadUrl`/`sha256`/`date`），缺失或无效时回退旧版 `version.json`；GitHub 正式版用 `/releases/latest`，测试版用 `/releases?per_page=100`，并按 `Link` 响应头的 `rel="next"` 逐页取完所有 releases 后找最高 SemVer（任一页失败则本次检查失败，不使用部分结果）。旧 `version.json`（含全量 `releases`）继续保留给旧客户端。日志只在更新弹窗将展示或用户点开公告且缓存未覆盖目标版本时按需获取，来源跟随实际更新源（失败换另一源），不再随每次检查下载；GitHub 日志同样逐页读取。发布 Action（`.github/workflows/release-sync.yml`）自动同步 exe、旧 `version.json`、轻量清单与全渠道共用的 `/changelog.json` 到 COS。
 
-GitHub 两个检查路径都用 `ETag`/`If-None-Match` 条件请求：正式版与测试版分别把 ETag 和上次检查结果缓存在 `version_cache.json`、`github_releases_cache.json`；内容未变化时服务端返回 304 并复用上次结果，有新内容时才读正文。GitHub 测试版 200 响应中的全量 releases 不直接落盘；只有本次结果确实要展示更新弹窗时，才随检查结果交给 `ChangelogChecker` 写入本地公告缓存并复用，已是最新或因忽略版本不展示时丢弃。
+GitHub 两个检查路径都用 `ETag`/`If-None-Match` 条件请求：正式版与测试版分别把 ETag 和上次检查结果缓存在 `version_cache.json`、`github_releases_cache.json`；内容未变化时服务端返回 304 并复用上次结果，有新内容时才读正文。测试版在 200 时按 `Link` 的 `rel="next"` 读完全部分页后再选最高 SemVer，304 则复用上次跨页聚合的结果。GitHub 测试版 200 响应中的全量 releases 不直接落盘；只有本次结果确实要展示更新弹窗时，才随检查结果交给 `ChangelogChecker` 写入本地公告缓存并复用，已是最新或因忽略版本不展示时丢弃。
 
 更新检查、更新源/渠道选择、自动检查开关、GitHub Token 使用与验证、忽略更新/公告版本均从 `SettingsService.GetCommitted()` 读取。`GitHubTokenService` 的验证缓存绑定实际验证通过的 Token 值（`IsValidated(token)`），草稿 Token 的验证结果不会被误用于旧 Token，网络请求只使用本次检查的已提交 Token 或设置保存时显式传入的待校验 Token。自动检查发现已是最新时清除忽略记录、用户忽略版本经 `SettingsService.UpdatePersistedValue()` 单键写入，关闭公告由 `ChangelogUI` 直接调用同一命令并在失败时提示；写入失败不改动已提交快照。保存/应用后，下一次检查或公告判断使用新的已提交值。
 
