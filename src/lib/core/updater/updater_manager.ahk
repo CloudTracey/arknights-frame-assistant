@@ -66,8 +66,7 @@ class Updater {
 
             case "update_available":
                 ; 检查是否是已忽略的版本
-                lastDismissed := SettingsService.GetCommitted().GetImportant("LastDismissedVersion")
-                if (!isManual && lastDismissed == checkResult.remoteVersion) {
+                if (this._IsUpdateIgnored(checkResult.remoteVersion, isManual)) {
                     ; 自动检查时，如果该版本已被忽略，则跳过
                     EventBus.Publish("UpdateCheckCompleted", {isManual: isManual, status: "update_available", localVersion: checkResult.localVersion})
                     return
@@ -75,33 +74,19 @@ class Updater {
 
                 ; 发布更新可用事件
                 Logger.Info("Updater", "发布更新可用：新版本 " checkResult.remoteVersion "，manual=" isManual)
-                EventBus.Publish("UpdateAvailable", {
-                    localVersion: checkResult.localVersion,
-                    remoteVersion: checkResult.remoteVersion,
-                    downloadUrl: checkResult.downloadUrl,
-                    expectedHash: checkResult.HasProp("expectedHash") ? checkResult.expectedHash : "",
-                    isManual: isManual,
-                    changelogBody: checkResult.HasProp("changelogBody") ? checkResult.changelogBody : "",
-                    source: checkResult.HasProp("source") ? checkResult.source : "",
-                    settingsSnapshot: committed
-                })
+                this._PublishUpdateAvailable(checkResult, isManual, committed)
 
             case "rate_limited":
                 ; 自动检查时静默降级到国内源
                 if (!isManual) {
                     fallbackResult := ReleaseRepository.CheckDomestic(checkResult.localVersion, committed)
                     if (fallbackResult.status = "update_available") {
+                        if (this._IsUpdateIgnored(fallbackResult.remoteVersion, isManual)) {
+                            EventBus.Publish("UpdateCheckCompleted", {isManual: isManual, status: "update_available", localVersion: fallbackResult.localVersion})
+                            return
+                        }
                         Logger.Info("Updater", "自动降级到国内源成功，发现新版本 " fallbackResult.remoteVersion)
-                        EventBus.Publish("UpdateAvailable", {
-                            localVersion: fallbackResult.localVersion,
-                            remoteVersion: fallbackResult.remoteVersion,
-                            downloadUrl: fallbackResult.downloadUrl,
-                            expectedHash: fallbackResult.HasProp("expectedHash") ? fallbackResult.expectedHash : "",
-                            isManual: isManual,
-                            changelogBody: fallbackResult.HasProp("changelogBody") ? fallbackResult.changelogBody : "",
-                            source: fallbackResult.HasProp("source") ? fallbackResult.source : ReleaseRepository.SourceDomestic,
-                            settingsSnapshot: committed
-                        })
+                        this._PublishUpdateAvailable(fallbackResult, isManual, committed)
                         EventBus.Publish("UpdateCheckCompleted", {isManual: isManual, status: "update_available", localVersion: fallbackResult.localVersion})
                         return
                     }
@@ -112,17 +97,12 @@ class Updater {
                 if (!isManual) {
                     fallbackResult := ReleaseRepository.CheckDomestic(checkResult.localVersion, committed)
                     if (fallbackResult.status = "update_available") {
+                        if (this._IsUpdateIgnored(fallbackResult.remoteVersion, isManual)) {
+                            EventBus.Publish("UpdateCheckCompleted", {isManual: isManual, status: "update_available", localVersion: fallbackResult.localVersion})
+                            return
+                        }
                         Logger.Info("Updater", "自动降级到国内源成功，发现新版本 " fallbackResult.remoteVersion)
-                        EventBus.Publish("UpdateAvailable", {
-                            localVersion: fallbackResult.localVersion,
-                            remoteVersion: fallbackResult.remoteVersion,
-                            downloadUrl: fallbackResult.downloadUrl,
-                            expectedHash: fallbackResult.HasProp("expectedHash") ? fallbackResult.expectedHash : "",
-                            isManual: isManual,
-                            changelogBody: fallbackResult.HasProp("changelogBody") ? fallbackResult.changelogBody : "",
-                            source: fallbackResult.HasProp("source") ? fallbackResult.source : ReleaseRepository.SourceDomestic,
-                            settingsSnapshot: committed
-                        })
+                        this._PublishUpdateAvailable(fallbackResult, isManual, committed)
                         EventBus.Publish("UpdateCheckCompleted", {isManual: isManual, status: "update_available", localVersion: fallbackResult.localVersion})
                         return
                     }
@@ -134,6 +114,30 @@ class Updater {
             localVersion: checkResult.HasProp("localVersion") ? checkResult.localVersion : "",
             message: checkResult.HasProp("message") ? checkResult.message : "",
             suggestToken: checkResult.HasProp("suggestToken") ? checkResult.suggestToken : false
+        })
+    }
+
+    ; 内部：自动检查是否应跳过已忽略版本
+    static _IsUpdateIgnored(remoteVersion, isManual) {
+        if (isManual)
+            return false
+        return SettingsService.GetCommitted().GetImportant("LastDismissedVersion") = remoteVersion
+    }
+
+    ; 内部：确认要展示更新弹窗后才按需获取日志并发布
+    static _PublishUpdateAvailable(result, isManual, committed) {
+        source := result.HasProp("source") ? result.source : ""
+        prefetchedReleases := result.HasProp("prefetchedReleases") ? result.prefetchedReleases : ""
+        changelogBody := ChangelogChecker.GetUpdateChangelogBody(result.localVersion, result.remoteVersion, source, committed, prefetchedReleases)
+        EventBus.Publish("UpdateAvailable", {
+            localVersion: result.localVersion,
+            remoteVersion: result.remoteVersion,
+            downloadUrl: result.downloadUrl,
+            expectedHash: result.HasProp("expectedHash") ? result.expectedHash : "",
+            isManual: isManual,
+            changelogBody: changelogBody,
+            source: source,
+            settingsSnapshot: committed
         })
     }
 

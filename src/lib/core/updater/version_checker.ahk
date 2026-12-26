@@ -40,7 +40,8 @@ class VersionChecker {
     ; 初始化
     static Init() {
         configDir := A_AppData "\ArknightsFrameAssistant\PC"
-        ReleaseRepository.CacheFile := configDir "\version_cache.json"
+        ReleaseRepository.GithubLatestCacheFile := configDir "\version_cache.json"
+        ReleaseRepository.GithubReleasesCacheFile := configDir "\github_releases_cache.json"
     }
 
     ; 内部：输出调试日志
@@ -104,7 +105,7 @@ class VersionChecker {
 
     ; 内部：获取HTTP响应信息
     static _GetResponseInfo(http) {
-        info := {statusCode: 0, statusText: "", headers: "", body: ""}
+        info := {statusCode: 0, statusText: "", headers: "", body: "", etag: ""}
         try
             info.statusCode := http.Status
         catch
@@ -119,6 +120,10 @@ class VersionChecker {
             {}
         try
             info.body := http.ResponseText
+        catch
+            {}
+        try
+            info.etag := http.GetResponseHeader("ETag")
         catch
             {}
         return info
