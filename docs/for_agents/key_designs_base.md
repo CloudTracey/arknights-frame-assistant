@@ -126,13 +126,15 @@
 
 ## 双源更新与自动降级
 
-更新系统支持 GitHub API 和国内源（腾讯云 COS+CDN）两源，`UpdateSource` 选首选源，失败自动降级备选源（`token_invalid`/`rate_limited` 静默降级）。国内源用 CDN 静态 `version.json`（`version`/`downloadUrl`/`releases`），`releases` 格式与 GitHub API 一致，复用 changelog 缓存。发布时 Action（`.github/workflows/release-sync.yml`）自动同步 exe 和 version.json 到 COS。
+更新系统支持 GitHub API 和国内源（腾讯云 COS+CDN）两源，`UpdateSource` 选首选源，失败自动降级备选源（`token_invalid`/`rate_limited` 静默降级）。版本检查只读取轻量版本清单：国内源用 `/stable/latest.json`、`/beta/latest.json`（`version`/`downloadUrl`/`sha256`/`date`），缺失或无效时回退旧版 `version.json`；GitHub 正式版用 `/releases/latest`，测试版用 `/releases?per_page=100` 找最高 SemVer。旧 `version.json`（含全量 `releases`）继续保留给旧客户端。日志只在更新弹窗将展示或用户点开公告且缓存未覆盖目标版本时按需获取，来源跟随实际更新源（失败换另一源），不再随每次检查下载。发布 Action（`.github/workflows/release-sync.yml`）自动同步 exe、旧 `version.json`、轻量清单与全渠道共用的 `/changelog.json` 到 COS。
+
+GitHub 两个检查路径都用 `ETag`/`If-None-Match` 条件请求：正式版与测试版分别把 ETag 和上次检查结果缓存在 `version_cache.json`、`github_releases_cache.json`；内容未变化时服务端返回 304 并复用上次结果，有新内容时才读正文。GitHub 测试版 200 响应中的全量 releases 不直接落盘；只有本次结果确实要展示更新弹窗时，才随检查结果交给 `ChangelogChecker` 写入本地公告缓存并复用，已是最新或因忽略版本不展示时丢弃。
 
 更新检查、更新源/渠道选择、自动检查开关、GitHub Token 使用与验证、忽略更新/公告版本均从 `SettingsService.GetCommitted()` 读取。`GitHubTokenService` 的验证缓存绑定实际验证通过的 Token 值（`IsValidated(token)`），草稿 Token 的验证结果不会被误用于旧 Token，网络请求只使用本次检查的已提交 Token 或设置保存时显式传入的待校验 Token。自动检查发现已是最新时清除忽略记录、用户忽略版本经 `SettingsService.UpdatePersistedValue()` 单键写入，关闭公告由 `ChangelogUI` 直接调用同一命令并在失败时提示；写入失败不改动已提交快照。保存/应用后，下一次检查或公告判断使用新的已提交值。
 
 单次更新检查固定使用 `Updater._DoCheck()` 开始时捕获的已提交快照：该快照贯穿 `VersionChecker.Check()`、Token 验证、每个源的重试、`rate_limited`/`token_invalid` 静默降级，传入 `ReleaseRepository.CheckGithub(localVersion, committed)` / `CheckDomestic(localVersion, committed)`，请求不再在重试间隔中混读新提交的渠道或 Token。检查结果带实际提供更新的 `source`（`github`/`domestic`），并随 `UpdateAvailable` 携带本次设置快照到下载流程；下载重试耗尽时 `_GetFallbackDownloadInfo()` 按**实际失败来源**选择另一源，并用同一快照执行备选源检查，所以首选源失败后由备选源提供的下载，若备选源也失败会真正回退回首选源。
 
-**v1.8.1+ 双源 SHA-256 下载校验**：`expectedHash` 从版本检查结果一路透传到 `downloader`，下载完成后用 `_GetFileSha256`（分块流式 `CryptHashData`）校验，不匹配则删除文件并弹窗中止（防篡改）。GitHub 源从 asset 的 `digest` 字段（`sha256:<hex>`，正则限定 `"name":"AFA.exe"` asset）提取；国内源从 `version.json` 的 `sha256` 字段提取。`version.json` 的 `sha256` 由发布 Action 计算写入。
+**v1.8.1+ 双源 SHA-256 下载校验**：`expectedHash` 从版本检查结果一路透传到 `downloader`，下载完成后用 `_GetFileSha256`（分块流式 `CryptHashData`）校验，不匹配则删除文件并弹窗中止（防篡改）。GitHub 源从 asset 的 `digest` 字段（`sha256:<hex>`，正则限定 `"name":"AFA.exe"` asset）提取；国内源从 `latest.json`（回退时 `version.json`）的 `sha256` 字段提取。`version.json` 的 `sha256` 由发布 Action 计算写入；新版轻量清单的 `sha256` 必须是 64 位十六进制，否则视为无效并回退旧 `version.json`。跨频道同步 `latest.json`/`version.json` 时，其他频道的 `sha256` 取对应 release asset 的 `digest`，不能用空值覆盖。
 
 ## 更新渠道
 
@@ -146,7 +148,7 @@ INI 格式，四个 Section：`[Hotkeys]`、`[Main]`、`[Custom]`、`[OneShot]`�
 
 ## 数据文件
 
-`%AppData%\ArknightsFrameAssistant\PC\changelog.json` 存储从 GitHub Releases API 拉取的所有版本发布内容，每次版本检查时更新。由 `ReleaseRepository._SaveChangelogCache()` 写入，`ChangelogChecker` 读取。
+`%AppData%\ArknightsFrameAssistant\PC\changelog.json` 存最近一次按需获取的完整发布内容（`versions` 数组，只留 `tag_name`/`date`/`body`）；由 `ChangelogChecker.SaveCachedReleases()` 写入、`ChangelogChecker` 读取。更新弹窗需要且缓存未覆盖 `remoteVersion` 时、以及用户点“更新公告”且缓存未覆盖当前版本时才会联网获取（GitHub 按需 `/releases`，国内源 `/changelog.json`，失败换源），以 `remoteVersion` 是否在缓存中判定覆盖，同版本事后修订不刷新。启动自动公告只展示覆盖当前版本的缓存，不联网；缓存缺失或不覆盖时不自动拉取、不自动弹窗，用户点开“更新公告”才按需获取。日志获取失败不阻断更新提示与下载。
 
 ## 随游戏自动启动（game_auto_start.ahk）
 
@@ -171,4 +173,4 @@ cmd 按当前控制台代码页解析批处理文件，中文 Windows 默认 GBK
 
 ## GitHub Action 发布同步
 
-`.github/workflows/release-sync.yml` 监听 Release 发布事件，将 `AFA.exe` 和 `version.json` 上传到 COS 并刷新 CDN。`.github/scripts/build_version_json.py` 构建含全量 releases 历史的 `version.json`，处理首次初始化（COS 上无文件时自动创建），支持 stable/beta 双通道独立 version.json。Action 需要 5 个 GitHub Secrets（`COS_SECRET_ID`/`COS_SECRET_KEY`/`COS_BUCKET`/`COS_REGION`/`CDN_DOMAIN`）。`release-sync.yml` 不在 `.gitignore` 中，会被 git 跟踪。发布时对 `AFA.exe` 计算 sha256 写入 `version.json`（`--sha256` 参数）；**GitHub Actions step outputs 大小写敏感**——输出键名须用小写 `sha256`，否则引用为空。
+`.github/workflows/release-sync.yml` 监听 Release 发布事件，将 `AFA.exe`、旧 `version.json`、轻量清单 `stable/latest.json`/`beta/latest.json` 与全渠道共用的 `changelog.json` 上传到 COS，并刷新这些路径的 CDN 缓存。`.github/scripts/build_version_json.py` 构建含全量 releases 历史的旧 `version.json`、只含版本字段的轻量清单（紧凑 JSON）和只含 `tag_name`/`date`/`body` 的共享日志，处理首次初始化（COS 上无文件时自动创建），支持 stable/beta 双通道独立 `version.json`。Action 需要 5 个 GitHub Secrets（`COS_SECRET_ID`/`COS_SECRET_KEY`/`COS_BUCKET`/`COS_REGION`/`CDN_DOMAIN`）。`release-sync.yml` 不在 `.gitignore` 中，会被 git 跟踪。发布时对 `AFA.exe` 计算 sha256 写入 `version.json`（`--sha256` 参数）；**GitHub Actions step outputs 大小写敏感**——输出键名须用小写 `sha256`，否则引用为空。发布脚本收集的 GitHub release assets 需带 `name` 与 `digest`，供跨频道同步时写入 `sha256`；`github_releases` 数据不可用而走 COS 回退时，合并当前/另一频道旧 `version.json` 与旧共享日志，不能缩小已有历史。
