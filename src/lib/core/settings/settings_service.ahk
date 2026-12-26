@@ -566,7 +566,6 @@ class SettingsService {
                 result.completionNotice := this.BuildApplyFailureNotice(failedDomains, pending.isApply)
             } else if (pending.isApply) {
                 Logger.Info("Settings", "设置已应用")
-                result.completionNotice := this._Notice(this.NOTICE_INFO, I18n.T("应用成功"), I18n.T("设置已应用！"))
             } else {
                 Logger.Info("Settings", "设置已保存并关闭")
                 result.completionNotice := this._Notice(this.NOTICE_INFO, I18n.T("保存成功"),
