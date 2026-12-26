@@ -147,6 +147,30 @@ class ReleaseRepository {
                 } else {
                     ; 测试版：/releases 返回数组，解析所有发布并找到最高版本
                     releases := VersionUtils.ParseReleasesArray(resp.body)
+                    nextPageUrl := this._GetNextPageLink(resp.headers)
+                    pageCount := 1
+                    Loop {
+                        if (nextPageUrl = "")
+                            break
+                        pageCount += 1
+                        if (pageCount > 100) {
+                            VersionChecker._Log("GitHub releases 分页超过上限")
+                            return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("无法解析版本信息")}
+                        }
+                        pageResp := this._RequestGithubReleasesPage(nextPageUrl, gitHubToken)
+                        if (!pageResp.ok) {
+                            VersionChecker._Log("GitHub releases 分页请求失败: " pageResp.statusCode)
+                            return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("无法解析版本信息")}
+                        }
+                        pageReleases := VersionUtils.ParseReleasesArray(pageResp.body)
+                        if (pageReleases.Length = 0) {
+                            VersionChecker._Log("GitHub releases 分页内容为空")
+                            return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("无法解析版本信息")}
+                        }
+                        for release in pageReleases
+                            releases.Push(release)
+                        nextPageUrl := this._GetNextPageLink(pageResp.headers)
+                    }
                     VersionChecker._Log("解析到 " releases.Length " 个发布版本")
 
                     if (releases.Length = 0) {
@@ -401,10 +425,41 @@ class ReleaseRepository {
 
     ; 内部：GitHub /releases 全量（含正文），仅在需要日志时请求
     static _FetchAllReleases(token := "") {
-        try {
-            req := VersionChecker._CreateHttpRequest(this.ApiUrl, token)
-            if (req.error != "")
+        releases := []
+        url := this.ApiUrl
+        pageCount := 0
+        Loop {
+            pageCount += 1
+            if (pageCount > 100) {
+                VersionChecker._Log("GitHub releases 分页超过上限")
                 return []
+            }
+
+            resp := this._RequestGithubReleasesPage(url, token)
+            if (!resp.ok)
+                return []
+
+            pageReleases := VersionUtils.ParseReleasesArray(resp.body)
+            if (pageCount > 1 && pageReleases.Length = 0)
+                return []
+            for release in pageReleases
+                releases.Push(release)
+
+            url := this._GetNextPageLink(resp.headers)
+            if (url = "")
+                break
+        }
+        return releases
+    }
+
+    ; 内部：请求 GitHub releases 的某一页
+    static _RequestGithubReleasesPage(url, token := "") {
+        try {
+            req := VersionChecker._CreateHttpRequest(url, token)
+            if (req.error != "") {
+                VersionChecker._Log("GitHub releases 请求创建失败: " req.error)
+                return {ok: false, statusCode: 0, statusText: "", headers: "", body: ""}
+            }
 
             req.http.Send()
             start := A_TickCount
@@ -414,18 +469,26 @@ class ReleaseRepository {
                     break
                 if (A_TickCount - start > this.TimeoutMs) {
                     try req.http.Abort()
-                    return []
+                    VersionChecker._Log("GitHub releases 请求超时")
+                    return {ok: false, statusCode: 0, statusText: "", headers: "", body: ""}
                 }
             }
 
             resp := VersionChecker._GetResponseInfo(req.http)
-            if (resp.statusCode != 200)
-                return []
-
-            return VersionUtils.ParseReleasesArray(resp.body)
-        } catch {
-            return []
+            VersionChecker._LogResponse("GITHUB_RELEASES_RESPONSE", resp.statusCode, resp.statusText, resp.headers, resp.body)
+            resp.ok := (resp.statusCode = 200)
+            return resp
+        } catch as err {
+            VersionChecker._Log("GitHub releases 请求异常: " err.Message)
+            return {ok: false, statusCode: 0, statusText: "", headers: "", body: ""}
         }
+    }
+
+    ; 内部：从 GitHub 的 Link 响应头读取下一页地址
+    static _GetNextPageLink(headers) {
+        if RegExMatch(headers, 'i)<([^>]+)>\s*;\s*rel="next"', &nextMatch)
+            return nextMatch[1]
+        return ""
     }
 
     ; 内部：国内源共享日志文件
