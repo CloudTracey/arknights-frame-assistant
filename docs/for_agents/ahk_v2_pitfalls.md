@@ -25,7 +25,7 @@ AHK v2 的 `File.Read(Characters)` 只读字符串，不支持 v1 的 `Read(&Buf
 
 AHK v2 的箭头函数 `(p) => expr` **只支持单一表达式，不支持 `{ }` 语句块**——多行逻辑需用**嵌套函数闭包**实现（`Functions.htm#closures`：在函数内 `Name(params) { ... }`，捕获外层局部变量即闭包，可用于 Hotkey 回调）。
 
-另外 `ActionCallbacks` 等 Map 里的 `Fn: ActionBack` 存的是**函数引用（Func 对象）**而非字符串——AHK v2 中函数定义即同名只读变量、其值即 Func 对象，可直接 `Fn(ThisHotkey)` 调用（`Hotkey` 回调同样接受函数对象）。AHK v2 的 `Func()` 只接受**函数名字符串**，对函数对象套 `IsObject(fn) ? fn : Func(fn)` 规范化是死代码（v1 残留认知），空 `catch` 还会掩盖动作内部真实异常（修复见 `core/hotkey/hotkey_service.ahk` 的 `_WrapAction`）。
+另外 `ActionCallbacks` 等 Map 里的 `Fn: ActionBack` 存的是**函数引用（Func 对象）**而非字符串——AHK v2 中函数定义即同名只读变量、其值即 Func 对象，可直接 `Fn(ThisHotkey)` 调用（`Hotkey` 回调同样接受函数对象）。v2 已取消 v1 的 `Func("函数名")` 写法（[官方迁移说明](https://www.autohotkey.com/docs/v2/v2-changes.htm#names)：用 `MyFunc` 代替 `Func("MyFunc")`），函数引用直接就是 Func 对象，不要再对函数对象做 `Func(fn)` 包装；空 `catch` 还会掩盖动作内部真实异常（`core/hotkey/hotkey_service.ahk` 的 `_WrapAction` 直接调用 `fn`）。
 
 **类静态方法不能直接当回调传引用**：方法的 `MinParams` 含 `self`，`Hotkey(key, ClassName.Method, "On")` 会在回调时抛 `Invalid callback function`，必须 `.Bind(ClassName)`（`KeyForward.ActionUpForward.Bind(KeyForward)`、`HotkeyActions.ActionBack.Bind(HotkeyActions)` 均此模式）。
 
@@ -39,7 +39,7 @@ AHK v2 的箭头函数 `(p) => expr` **只支持单一表达式，不支持 `{ }
 
 ### `SetTimer Func, 0` 是解除定时器
 
-AHK v2 中它取消待触发的回调、**不调用函数**；与 `SetTimer Func, -8000`（一次性定时调用）含义不同，勿混淆（曾有审查误判"0 会触发回调"）。
+AHK v2 中它取消待触发的回调、**不调用函数**；与 `SetTimer Func, -8000`（一次性定时调用）含义不同，勿混淆。
 
 ### 线程优先级与事件丢弃
 

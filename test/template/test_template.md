@@ -1,6 +1,6 @@
 <!-- 可交由AI根据此模版生成测试清单以节约工作量 -->
 # 测试清单：`[主题]`
-<!-- 将 [主题] 替换为本次更改的简短描述，如 test_download_progress_bar，尽量与文件名保持一致 -->
+<!-- 将 [主题] 替换为本次更改的简短描述，如 download_progress_bar（文件名会成为 test_download_progress_bar.md），尽量与文件名保持一致 -->
 
 > 对应更改：`[中文简要描述]`
 <!-- 用1-2句话概括本次更改做了什么，如 新增了下载进度条 -->
@@ -9,9 +9,9 @@
 <!-- 请先向用户确认测试环境信息 -->
 | 项目 | 信息 |
 |------|------|
-| AFA 版本 | `AFA的当前版本，请从 @src/lib/base/version.ahk 获取，确认后再填写]` |
-| AutoHotkey 版本 | `[AHK版本，注意不是AFA的版本，请从 @docs/ahk_docs 文档获取或者向用户确认当前的AHK版本，确认后再填写]` |
-| Windows 版本 | `[请先向用户确认当前的Windows版本，确认后再填写]` |
+| AFA 版本 | `[AFA 当前版本，请从 src/lib/base/version.ahk 获取，确认后再填写]` |
+| AutoHotkey 版本 | `[AHK 版本（注意不是 AFA 的版本），请从 CONTRIBUTING.md 的「开发环境」读取，确认后再填写]` |
+| Windows 版本 | `[当前测试环境的 Windows 版本，确认后再填写]` |
 | 测试日期 | `[YYYY-MM-DD]` |
 
 ---

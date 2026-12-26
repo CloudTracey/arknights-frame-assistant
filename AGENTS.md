@@ -14,7 +14,7 @@ This file provides guidance to AI coding agents (DeepSeek Harness / dsh, etc.) w
 - **语言**: AutoHotkey v2　|　**编辑器**: VS Code + AHK++ 扩展　|　**入口文件**: `src/main.ahk`
 - **离线文档（优先于模型内置知识）**：AHK v2 官方文档在 `docs/ahk_docs/`（若没有请自行获取，优先读 `docs/ahk_docs/lib/`），Windows API 文档在 `docs/win_docs/`。内置 AHK 知识可能过时或不完整。
 - **不用 AHK 执行/编译 AFA**：默认不编译或启动 AFA；只有用户明确要求构建时才使用已验证的本地 AutoHotkey/Ahk2Exe 工具。GUI、提权、计划任务和真实游戏联动的验收由用户操作并反馈。
-- **验收分工**：运行时与 GUI 验收以手工测试为主。每次完成行为修改后，调用 `test-checklist` skill 生成测试清单并逐项引导用户验证；清单放 `test/` 目录，格式参考 `test/template/test_template.md`。
+- **验收分工**：运行时与 GUI 验收以手工测试为主。每次完成行为修改后，调用 `test-checklist` skill 生成测试清单并逐项引导用户验证；清单放 `test/` 目录，格式参考 `test/template/test_template.md`。**代理归档只改文件名**：测试完成后重命名为 `finished_test_*.md`，文件留在 `test/`；移入 `test/archive/` 仅由维护者手动进行，代理不得移动。
 - **不创建任何 AHK 脚本做任何测试** 所有需要测试确认的项一律请求用户进行，不要擅自创建或执行任何AHK脚本
 - **不使用 worktree 开发**；提前查看 `.gitignore` 确认哪些更改不需要 commit（`CONTEXT.md`、`docs/adr`、`docs/architecture`、`docs/plan` 是本地文件，勿当作共享文档编辑）。
 - **Git 操作全由用户自行进行**：用户没要求就不要 commit、不要 push、不创建 PR、不创建或改变 branch。用户要求提交时，对 diff 详细分类并分开提交，标题与描述通顺易懂。
@@ -28,10 +28,10 @@ This file provides guidance to AI coding agents (DeepSeek Harness / dsh, etc.) w
 > 3. 事件命名统一 `XxxRequested`（命令）/ `XxxChanged`/`Started`/`Completed`（事实）。
 > 4. 配置写入只经 `SettingsService`；热键元数据只来自 `base/hotkey_schema.ahk`；`State` 类已删除，字段归唯一 owner。
 
-**启动流程**（`main.ahk` 的 `App.Bootstrap()`）：环境初始化 → 单例识别 → 非管理员 `*RunAs` 提权重启 → `Logger.Init()` → 各域 `Init()` → `SettingsService.Initialize()` 加载配置 → 随游戏自启校准 → 资源提取 → `GameKeys.Init()` → `HotkeyService.HotkeyOn()` → GUI 初始化 → 发布 `AppStartCompleted` → `GameMonitor.Start()` → Legacy 事件收尾。
-**两条顺序依赖**：`GameKeys.Init()` 必须在 `HotkeyOn()` **之前**；`SingleInstance.Release()` 必须先于 `*RunAs` 重启。完整流程（按 `StartupMark` 语义标记定位，不写行号）见 [module_responsibilities.md](docs/for_agents/module_responsibilities.md#启动流程当前实现)。
+**启动流程**（`main.ahk` 的 `App.Bootstrap()`）：环境初始化 → 单例识别 → 非管理员 `*RunAs` 提权重启 → `Logger.Init()` → 各域 `Init()` → `SettingsService.Initialize()` 加载配置 → 随游戏自启校准 → 资源提取 → `GameKeys.Init()` → `GameFrameRate.Init()` → `HotkeyService.HotkeyOn()` → GUI 初始化 → 发布 `AppStartCompleted` → `GameMonitor.Start()` → Legacy 事件收尾。
+**顺序依赖**：`GameKeys.Init()`、`GameFrameRate.Init()` 都必须在 `HotkeyOn()` **之前**；`SingleInstance.Release()` 必须先于 `*RunAs` 重启。完整流程（按 `StartupMark` 语义标记定位，不写行号）见 [module_responsibilities.md](docs/for_agents/module_responsibilities.md#启动流程当前实现)。
 
-**模块职责**（56 个 `.ahk` 的完整表）见 [module_responsibilities.md](docs/for_agents/module_responsibilities.md#模块职责)。改某个模块前先查它，勿凭猜测扩写。
+**模块职责**（全部 `.ahk` 的职责表）见 [module_responsibilities.md](docs/for_agents/module_responsibilities.md#模块职责)。改某个模块前先查它，勿凭猜测扩写。
 
 ## 铁律速查（新代码必须遵守）
 
@@ -46,7 +46,7 @@ This file provides guidance to AI coding agents (DeepSeek Harness / dsh, etc.) w
 | [判空用 `StrLen(v) = 0`](docs/for_agents/ahk_v2_pitfalls.md#ahk-数值比较陷阱) | **不要用 `= ""`** 参与数值真值判断：两侧都是字符串时按字典序比较（`"0" != ""` 为真）；判数字用 `IsNumber`；字符串排序用 `StrCompare` |
 | [不要写 `1..5`](docs/for_agents/ahk_v2_pitfalls.md#ahk-v2-没有范围运算符) | v2 无 `..` 范围运算符，**编译不报错**但运行时报 `Float has no property named "5"`。用 `loop 5` 或数组字面量 |
 | [箭头函数只支持单表达式](docs/for_agents/ahk_v2_pitfalls.md#ahk-箭头函数限制与函数名引用) | `(p) => expr` 不支持 `{ }` 语句块，多行逻辑用嵌套函数闭包 |
-| [Map 里的 `Fn:` 是函数对象](docs/for_agents/ahk_v2_pitfalls.md#ahk-箭头函数限制与函数名引用) | 直接 `Fn(x)` 调用；对函数对象套 `Func(fn)` 是死代码，空 `catch` 还会掩盖真实异常 |
+| [Map 里的 `Fn:` 是函数对象](docs/for_agents/ahk_v2_pitfalls.md#ahk-箭头函数限制与函数名引用) | 直接 `Fn(x)` 调用；v2 不再有 v1 的 `Func("函数名")` 写法，不要再对函数对象套 `Func(fn)`，空 `catch` 还会掩盖真实异常 |
 | [`SetTimer Func, 0` 是解除](docs/for_agents/ahk_v2_pitfalls.md#settimer-func-0-是解除定时器) | 取消待触发回调、**不调用函数**；与 `SetTimer Func, -8000`（一次性调用）含义不同 |
 | [回调按函数对象身份匹配](docs/for_agents/ahk_v2_pitfalls.md#回调定时器热键按函数对象身份匹配) | `SetTimer` 启动/取消须用同一函数对象（缓存 `ObjBindMethod` 到静态属性），否则取消失效、定时器永不停歇；`HotIf`/`Hotkey` 同理须用唯一条件对象 |
 | [下拉框 `.Value` 用索引、控件无 `Destroy()`](docs/for_agents/ahk_v2_pitfalls.md#dropdownlistvalue-陷阱) | `DropDownList.Value` 始终 1-based（`AltSubmit` 只影响 `Gui.Submit()` 返回值）；[控件对象无 `Destroy()`](docs/for_agents/ahk_v2_pitfalls.md#ahk-控件无-destroy)，Text 改 `.Value` 不会自动重新量宽 |

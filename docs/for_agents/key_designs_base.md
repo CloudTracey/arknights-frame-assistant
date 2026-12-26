@@ -46,7 +46,7 @@
 
 保存/应用由设置窗口把 `this.GetDraft()` 直接传给 `SettingsService.Save(draft)`/`Apply(draft)`，不再通过命令事件；服务在短 Critical 临界区内克隆候选并捕获基线已提交快照与版本。返回 `confirmation_required` 时界面显示 `notices`，用 `MessageBox.Confirm` 收集选择后以 `ResumeSubmission(pending, accepted)` 继续同一次提交。提交依次执行服务端热键冲突校验、Token 验证与加密准备、路径检查、自定义按键参数校验、随游戏自动启动预检与确认，再进入 `_PersistDraft`；Token 验证失败、失效路径清理、启用随游戏自动启动审核提醒都只返回确认数据，用户拒绝或校验失败返回 `{success: false, status: "not_committed" | "confirmation_required", notices, ...}`，不改写窗口草稿（包括控件仍显示待提交值）、已提交快照、磁盘或运行态。成功后按规范化候选重建已提交快照，随后逐域执行显式运行态应用配置：全部生效返回 `success: true, status: "committed"` 与原有成功 `completionNotice`；任一域抛出异常则返回 `success: false, status: "committed_with_failures"`、`committed` 为新快照、`failedDomains: [{domain, label, message}, ...]` 与“设置已保存/应用，但部分功能未生效”的警告 `completionNotice`，不回滚磁盘或已提交快照。界面先显示结果中的前置 `notices`，再按当前已提交快照重建草稿和控件回显、重新按真实差异计算脏状态并处理保存隐藏/应用保留窗口，最后显示 `completionNotice`；部分失败时也不显示笼统成功，窗口自身回显/重建异常并入 `settings_window` 失败域。`Config.SaveAllToIni(settings)` 只接收显式值集；提交成功后只替换 `SettingsService` 持有的已提交快照，不再向 `Config` 同步任何内存副本。
 
-**单键写入**：`SettingsService.UpdatePersistedValue(key, value)` 保留原有配置键写入与原子写盘流程，并返回包含 `success`/`committed`/`status`/`key`/`value`/`message`/`failedDomains` 的结构化结果。该入口进入时保存当前线程的 Critical 状态，在 `Critical("On")` 短临界区内从读取 `previousValue` 开始依次完成写盘、`_Committed` 更新并发布 `SettingsChanged`（窗口据此同步草稿，保持快照与事件顺序），退出时恢复原状态后显式执行运行态应用配置；`Config` 的写盘入口（`SaveAllToIni`/`_PersistSingleValue`）与 `CustomHotkeyStore.Save` 都保存并恢复调用前的 Critical 状态，保证嵌套调用不会提前解除保护。单键提交的 `status` 为 `committed`（全部应用配置生效）或 `committed_with_failures`（已提交但有失败域）；`committed` 表示已落盘并替换快照，`success` 仅在全部应用配置生效时为真，`failedDomains` 与保存/应用同形；应用配置失败不回滚快照与磁盘。不对单键入口增加额外的设置键白名单或取值格式校验，调用方只传既有设置键及其值。成功后仅用 `WithValue()` 替换已提交快照，并发布带 `key`/`value`/`previousValue` 的 `SettingsChanged`（`previousValue` 取写入前的已提交值，供窗口判断路径字段在写入前是否已有未保存草稿）；持久化失败不改已提交快照且不发布事件。应用配置完成后发布 `SettingsRuntimeApplyCompleted`（payload `{success, failedDomains}`），`failedDomains` 非空时由界面显示应用配置失败警告、自动开局开关的托盘正常反馈不再显示。设置窗口打开时由 `_OnSettingsChanged` 把普通字段的新已提交值写回草稿与控件；路径字段若写入前草稿值已不同于 `previousValue` 则保留草稿与控件，仅将已提交快照作为新的比较基线并重算脏状态；用户显式点击「识别游戏路径」并收到 `GamePathDetected` 时例外，用最新已提交路径覆盖窗口全部路径字段草稿（`GamePath` 已提交为空时使用识别路径），其他未保存草稿不受影响；窗口关闭时不保留草稿。自动开局开关由 `SettingsService.ToggleAutoBeginSetting()` 在与单键入口相同的短临界区内按当前已提交快照取反并返回结果，热键动作仅在全部应用配置成功时发布正常反馈；公告界面直接调用单键入口并在未写入时提示。单键入口与设置协调边界自身均不弹窗、不发托盘提示；保存/应用/取消/重置由 `GuiManager` 直接调用并显示返回结果中的确认与提示。
+**单键写入**：`SettingsService.UpdatePersistedValue(key, value)` 保留原有配置键写入与原子写盘流程，并返回包含 `success`/`committed`/`status`/`key`/`value`/`message`/`failedDomains` 的结构化结果。该入口进入时保存当前线程的 Critical 状态，在 `Critical("On")` 短临界区内从读取 `previousValue` 开始依次完成写盘、`_Committed` 更新并发布 `SettingsChanged`（窗口据此同步草稿，保持快照与事件顺序），退出时恢复原状态后显式执行运行态应用配置；`Config` 的写盘入口（`SaveAllToIni`/`_PersistSingleValue`）与 `CustomHotkeyStore.Save` 都保存并恢复调用前的 Critical 状态，保证嵌套调用不会提前解除保护。单键提交的 `status` 为 `committed`（全部应用配置生效）或 `committed_with_failures`（已提交但有失败域）；`committed` 表示已落盘并替换快照，`success` 仅在全部应用配置生效时为真，`failedDomains` 与保存/应用同形；应用配置失败不回滚快照与磁盘。单键入口只接受已知设置键（`Config.IsKnownSettingKey`），未知键返回 `not_written` 与“未知配置键：…”提示；不增加额外的取值格式校验，调用方只传既有设置键及其值。成功后仅用 `WithValue()` 替换已提交快照，并发布带 `key`/`value`/`previousValue` 的 `SettingsChanged`（`previousValue` 取写入前的已提交值，供窗口判断路径字段在写入前是否已有未保存草稿）；持久化失败不改已提交快照且不发布事件。应用配置完成后发布 `SettingsRuntimeApplyCompleted`（payload `{success, failedDomains}`），`failedDomains` 非空时由界面显示应用配置失败警告、自动开局开关的托盘正常反馈不再显示。设置窗口打开时由 `_OnSettingsChanged` 把普通字段的新已提交值写回草稿与控件；路径字段若写入前草稿值已不同于 `previousValue` 则保留草稿与控件，仅将已提交快照作为新的比较基线并重算脏状态；用户显式点击「识别游戏路径」并收到 `GamePathDetected` 时例外，用最新已提交路径覆盖窗口全部路径字段草稿（`GamePath` 已提交为空时使用识别路径），其他未保存草稿不受影响；窗口关闭时不保留草稿。自动开局开关由 `SettingsService.ToggleAutoBeginSetting()` 在与单键入口相同的短临界区内按当前已提交快照取反并返回结果，热键动作仅在全部应用配置成功时发布正常反馈；公告界面直接调用单键入口并在未写入时提示。单键入口与设置协调边界自身均不弹窗、不发托盘提示；保存/应用/取消/重置由 `GuiManager` 直接调用并显示返回结果中的确认与提示。
 
 **提交后的运行态应用配置**：`SettingsService._ApplyRuntimeSettings(domains)` 按固定顺序逐域调用并捕获异常，默认域为 `theme → console → language → frame_rate → timing → hover → hotkeys → level_guard → game_state`，每个失败域记录 `{domain, label, message}` 并调用 `Logger.Exception()` 写入日志（含错误/文件/行号/堆栈），其余域继续执行；界面提示只列本地化失败域名称，原始异常文本仅写日志。`Logger.SetConsoleEnabled` 后核对实际控制台状态与输出句柄，无有效句柄时 `SetConsoleEnabled` 会复位控制台状态并按失败处理；`I18n.SetLocale` 返回 false 也按失败处理。启动只执行 `theme → console → language → timing → hover → level_guard` 子集；单键提交只应用与该键相关的运行域：`ThemeMode → theme`、`DebugEnabled → console`、`Language → language`、`PreferredServer → frame_rate → timing`、`Frame`/`Frame155`/`ClickDelay → timing`、`HoverOperate → hover`、`SwitchHotkey`/热键键 → `hotkeys`、`InLevelGuard → level_guard`、`AutoExit → game_state`，其余键不执行运行域应用配置，不触碰未保存主题预览、HoldGuard、注册表轮询与游戏运行记录；保存/应用执行默认全集；重置只修改窗口草稿，不执行运行态应用配置，也不结束主题预览。`HotkeyService.RefreshFromCommitted()` 汇总本轮关闭/注册热键与切换键的逐键异常，任一失败即抛出并保留其他键生效，供设置层记为 `hotkeys` 失败域。`GameFrameRate.Refresh()` 的预期回退（`expected=true`，游戏未运行/未安装等）继续发布 `ok=false` 供时序回退 60fps，不记为应用配置失败；其余识别失败或抛出异常通过 `LastRefreshError` 交给 `frame_rate` 应用配置层抛出汇总。`Theme.Refresh()` 在刷新期内把核心主题状态故障（系统应用主题读取、高对比度查询、主题画刷创建失败）记录到 `LastRefreshError`，`theme` 应用配置在 `Theme.Confirm()` 后检查并抛出；其余控件视觉样式、DWM、绘制等局部降级仍只记日志（`_WarnOnce`/`_InfoOnce`），不算应用配置失败。运行域不再订阅 `SettingsChanged`/旧 `SettingsSaved`/`SettingsApplied`/`SettingsReset` 来刷新缓存，`HotkeyService.RefreshFromCommitted()`、`TimingService.Refresh()`、`LevelDetector.SyncGuardSetting()`、`GameFrameRate.Refresh()` 全部由应用配置直接调用；`SettingsChanged` 只负责通知界面同步草稿，`SettingsRuntimeApplyCompleted` 只负责把单键应用配置完成事实（含 `success`/`failedDomains`）交给界面提示，`LocaleChanged` 只保留界面标题/状态栏提示，语言切换后的窗口重建由界面在提交结果后显式执行。下一次启动始终读取已提交的磁盘值，后续保存/应用仍执行全集、相关单键提交仍执行对应应用配置以重试失败域。
 
@@ -58,7 +58,7 @@
 
 `CommittedSettings.GetHotkeys()`/`GetImportantSettings()`/`GetCustomSettings()` 返回快照 Map 的拷贝供遍历——注意热键值仍是"真实键值"（`RealNewkeyFormat`），而 GUI 显示的是 `VirtualNewkeyFormat` 后的可读值。
 
-**写入一律原子替换**：`SaveAllToIni`/`_PersistSingleValue`/`_WriteIniEntriesAtomic` 都先在**同目录临时副本**（`FileCopy` 会继承只读属性，故先 `FileSetAttrib("-R")`）中完成全部写入，再用 `_CommitIniTemp`（`ReplaceFileW` + `REPLACEFILE_WRITE_THROUGH`，目标不存在时退化为 `FileMove`）替换正式文件；失败路径的 `finally` 负责删除临时文件并复位 `IniFile`。原配置在提交前始终不变。
+**写入一律原子替换**：`SaveAllToIni`/`_PersistSingleValue`/`_WriteIniEntriesAtomic` 都先在**同目录临时副本**中完成全部写入，再用 `_CommitIniTemp`（`ReplaceFileW` + `REPLACEFILE_WRITE_THROUGH`，目标不存在时退化为 `FileMove`）替换正式文件；其中只有 `_WriteIniEntriesAtomic` 在写入前执行 `FileSetAttrib("-R")` 清除 `FileCopy` 继承的只读属性，`SaveAllToIni` 的完整保存路径没有这一步。失败路径的 `finally` 负责删除临时文件并复位 `IniFile`。原配置在提交前始终不变。
 
 异常退出可能留下 `Settings.ini.bak-<tick>-<rand>`、`Settings.ini.tmp-<tick>-<rand>` 与 `CustomHotkeys.json.tmp-<tick>-<rand>`；`SettingsService.Initialize()` 启动时调用 `Config.CleanupStaleFiles()` / `CustomHotkeyStore.CleanupStaleFiles()` 按该命名模式清理（`CustomHotkeys.json.bak` 是损坏文件备份，不清理）。
 
@@ -74,7 +74,7 @@
 
 一次性迁移 `Config.MigrateHoverOperate()` 在 `Config.PrepareStorage()` 之后、`Config.LoadSettings()` 之前执行：旧版默认开启的失焦悬停热键会在升级后的首次启动写回 `[Custom] HoverOperate=0`，并在 `[OneShot]` 写 `HoverOperateReset=1`，两者经 `_WriteIniEntriesAtomic()` 原子替换。标记存在后不再重置；全新安装首启也写标记；写入失败时不写标记，下次启动自动重试，本次保持原值并告警。
 
-**帧率双写**：`Frame155`（文本值，可为 `auto`）与 `Frame`（旧版索引 1~7）由 `SaveAllToIni`/`_PersistSingleValue` 在写盘时同步，`SettingsDraft.SetImportant` 在草稿中成对更新；调用方不要手动双写。`SaveAllToIni(settings)` 以显式值集中的 `Frame` 文本值写两个键，避免把旧索引/文本写错键。读取顺序 Frame155 → 旧索引转换 → 默认值（`_ResolveFrame`，默认 `auto`）。该值现在只表示帧率模式：`auto` 使用自动适配，其余为手动档位；老用户已有的手动值不会被自动改写，可自行切到「自动适配」。
+**帧率双写**：`Frame155`（文本值，可为 `auto`）与 `Frame`（旧版索引 1~7）由 `SaveAllToIni` 在写盘时同步，`SettingsDraft.SetImportant` 在草稿中成对更新；`_PersistSingleValue` 只在 `key="Frame"` 时同时写两键（`key="Frame155"` 只写 `Frame155`）。调用方不要手动双写。`SaveAllToIni(settings)` 以显式值集中的 `Frame` 文本值写两个键，避免把旧索引/文本写错键。读取顺序 Frame155 → 旧索引转换 → 默认值（`_ResolveFrame`，默认 `auto`）。该值现在只表示帧率模式：`auto` 使用自动适配，其余为手动档位；老用户已有的手动值不会被自动改写，可自行切到「自动适配」。
 
 `TrackChange()` 在检测控件变更时只把新值写入窗口设置草稿（确保切换标签页后编辑不丢失），不写配置存储或已提交快照。`SettingsDraft.SetImportant("Frame", value)` 在草稿内自动同步 `Frame155`，调用方无需手动双写。
 
@@ -95,19 +95,19 @@
 
 ## EventBus 事件命名约定（新代码必须遵守）
 
-命令用 `XxxRequested`，事实用 `XxxChanged`/`XxxStarted`/`XxxCompleted`/`XxxAvailable`；每个事件只有一个发布者，payload 字段以代码内事件声明为准。旧前缀名（`GuiUpdate*`、`Settings*`、`Update*`、`Set*`/`Unset*`）为兼容遗留，新代码不应继续使用。事件清单见 [reference.md](reference.md#eventbus-事件清单)。
+命令用 `XxxRequested`，事实用 `XxxChanged`/`XxxStarted`/`XxxCompleted`/`XxxAvailable`；每个事件只有一个发布者，payload 字段以代码内事件声明为准。少数旧名事件（如 `GuiUpdate*`、`HotkeyOff`、`SetSwitchKey`/`UnsetSwitchKey`、`KeyBindFocusCancel`）为兼容遗留，新代码不应继续使用。事件清单见 [reference.md](reference.md#eventbus-事件清单)。
 
 ## 游戏状态监控（game_monitor.ahk）
 
-三合一监控，主轮询 `CheckGameStatus()` 每 400ms（进关检测期间 200ms）跑一次：
+三合一监控，主轮询 `CheckGameStatus()` 启动时 200ms、检测到黑屏后 100ms、等待结束/超时复位为 400ms：
 
 **① 自动退出**：`AutoExit` 为 `1` 时，所有受管客户端都退出（`GameClientRegistry.HasClients()`；枚举失败再兜底 `GameTarget.ProcessExists()`，避免误退出）且 `_GameHasStarted` 为真才 `ExitApp`。`AutoExit` 从 `SettingsService.GetCommitted()` 的已提交快照读取，不读 INI 也不读窗口草稿——草稿里改了未保存/应用不影响它；且从关到开的那一刻要重置 `_GameHasStarted`，否则应用设置后会立刻因"游戏曾运行过"的历史记录触发自动退出。
 
 **② 自动开局暂停 / ③ 自动开局二倍速**：两者共用同一套进关检测状态机（黑屏 → Loading → 倍速按钮），任一开启即进入检测。**④ 按住开局暂停**（热键 `AutoBeginPauseHold`）复用同一套状态机的**后半段**：按下即直接进入「等待倍速按钮」（跳过黑屏/Loading），松手撤销。
 
 - **配置来源**：主轮询、`ActionBeginPause` 与命中倍速按钮后的处理都从 `SettingsService.GetCommitted()` 读取当前快照（主轮询一次取快照后在同一轮复用）；草稿不生效，自动暂停/自动二倍速切换热键的单键写入成功后，监控下一轮即按新的已提交值判断。
-- **黑屏**：17 点全屏采样（四角/四边/内部/中心各 5%、25%、50%、75%、95% 比例），纯黑 `0x000000` 容差 10，**允许 1 个点不命中**（游戏鼠标会遮住一个点），连续 4 个不命中即提前放弃。命中后挂一个 8 秒一次性超时（`_ScheduleTimeout(-8000)`）并把轮询压到 200ms。
-- **Loading**：三条水平扫描线（右下 Loading 文字 / 底部中央 / 屏幕居中）先排除红 `0xA60000`、蓝 `0x0070a3` 两种进关按钮（命中即放弃本次检测），再要求三线全白 `0xFFFFFF`（容差 0）→ 进入等待倍速按钮阶段，延迟 2 秒调度 `ActionBeginPause`。
+- **黑屏**：17 点全屏采样（四角/四边/内部/中心各 5%、25%、50%、75%、95% 比例），纯黑 `0x000000` 容差 10，**允许 1 个点不命中**（游戏鼠标会遮住一个点），连续 4 个不命中即提前放弃。命中后挂一个 8 秒一次性超时（`_ScheduleTimeout(-8000)`）并把轮询压到 100ms。
+- **Loading**：三条水平扫描线（右下 Loading 文字 / 底部中央 / 屏幕居中）先在第一扫描线（右下 Loading 文字）排除红 `0xA60000`、蓝 `0x0070a3` 两种进关按钮（命中即放弃本次检测），再要求三线全白 `0xFFFFFF`（容差 0）→ 进入等待倍速按钮阶段，延迟 2 秒调度 `ActionBeginPause`。
 - **等待倍速按钮**：`ActionBeginPause` 起一个 `PauseWaitIntervalMs`(30ms) 的自排程定时器状态机，硬超时 `PauseWaitTimeoutMs`(8000ms)。**这里原本是 `while(true)` 忙等**（无 Sleep、无超时）：忙等期间主线程被占满、`HotIf` 求值全部排队，系统据此累计低级钩子超时并最终静默摘除键盘钩子（表现为所有热键失效）——改成"每拍只做一次小区域 `PixelSearch` 后立即返回"正是为了把主线程让出去。常规路径每拍遇到三种情况都会结束等待：游戏窗口消失、游戏已切出前台（与 `CheckGameStatus` 的前置条件一致，继续等等于对着遮挡窗口做像素判断，既可能凭空注入一次暂停也白占主线程）、超时。
 - **按住开局暂停（Hold 路径）**：`HotkeyActions.ActionBeginPauseHold` 按下 → `GameMonitor.BeginPauseHold()`：置 `_ReadyForPause` 并起同一套状态机（不做黑屏/Loading 前置；`_HoldNoDeadline` 期间**不判超时**，以松手为界），松手经 `HoldGuard.RegisterTail` → `EndPauseHold()`。三条必须保持的语义：① 松手时若接管前常规路径**本就在等待**（`_HoldKeepNormalWait`），保留它继续等，否则立即 `_ResetPauseWait()` 取消；② 命中时 `forcedPause` 生效——忽略 ② 的开关、且**代理指挥也保持暂停**（常规路径此时会取消暂停）；③ 每拍用 `HoldGuard.IsHolding()` 兜底：按下与松开几乎同时到达时收尾回调来不及注册，靠按住周期状态取消，避免识别无限跑。绑定为滚轮时没有松开事件，改走"按一次触发 + 常规 8s 超时收尾"（`BeginPauseHold(false)`）。
 - **代理指挥识别**：命中倍速按钮后先按需暂停，再**后置**做代理识别（`TakeOver1/2/3.png` + `*90` 容差；右侧边缘命中 **且**"手"图标也命中才算代理）——后置是为了压低暂停延迟。判为代理则取消暂停（**按住触发时例外：保持暂停**）；自动二倍速在非代理时盲切一次倍速（进关默认 1 倍速），代理作战沿用游戏自动节奏不干预。
@@ -167,7 +167,7 @@ cmd 按当前控制台代码页解析批处理文件，中文 Windows 默认 GBK
 
 已实测规避方式：每行以 ASCII 结尾（如 `...`，与 `正在等待程序关闭...` 风格一致）、中文块前插 ASCII 分隔行、或把中文内容合并成单行。
 
-彻底修复需权衡：在 cmd 命令行前置 chcp（`cmd /c "chcp 65001 >nul & call 批处理"`）会引入 `cmd /c "..." & ...` 命令行签名、增加杀软误报风险（本分支反误报优化所忌）；批处理改 GBK 编码则 update 日志变 GBK（LogExporter 按 UTF-8 读取会乱码）。本分支决定保留 `Run batchFile` + 内部 chcp，用 ASCII 行尾规避。
+彻底修复需权衡：在 cmd 命令行前置 chcp（`cmd /c "chcp 65001 >nul & call 批处理"`）会引入 `cmd /c "..." & ...` 命令行签名、增加杀软误报风险（反误报优化所忌）；批处理改 GBK 编码则 update 日志变 GBK（LogExporter 按 UTF-8 读取会乱码）。因此保留 `Run batchFile` + 内部 chcp，用 ASCII 行尾规避。
 
 ## GitHub Action 发布同步
 

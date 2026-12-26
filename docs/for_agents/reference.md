@@ -1,6 +1,6 @@
-# 参考：事件清单、配置与发布流程
+# 参考：事件清单、配置与发布同步
 
-> AGENTS.md 参考资料分册。查具体事件名/配置键/发布步骤时读本文件。
+> AGENTS.md 参考资料分册。查具体事件名/配置键/发布同步时读本文件。
 > 事件命名的**规则**（命令 `XxxRequested` / 事实 `XxxChanged|Started|Completed|Available`）与新增代码的约束见 [AGENTS.md 铁律速查](../../AGENTS.md#铁律速查新代码必须遵守)。
 
 ## EventBus 事件清单
@@ -26,13 +26,14 @@
 | `PlanToggleRequested` | 请求在常规方案与卫戍协议方案之间切换 |
 | `HotkeyStateChanged` | 热键状态事实 |
 | `HotkeyGroupChanged` | 热键组切换事实 |
-| `SwitchHotkey` | 切换键触发 |
 | `SwitchKeyChanged` | 切换键变更事实 |
 | `SetSwitchKey` / `UnsetSwitchKey` | 切换键管理（`Legacy`） |
 | `KeyBindFocusCancel` | 按键绑定取消（`Legacy`） |
 | `HotkeyBindingsChanged` | 按键绑定变更（触发冲突检测刷新） |
 | `GameKeysChanged` | 游戏按键映射变更（注册表轮询检出） |
 | `InLevelChanged` | 关卡内判定状态变更 |
+
+`SwitchHotkey` 是 `HotkeyService.SwitchHotkey()` 方法（`HotkeyToggleRequested` 的订阅回调），不是 EventBus 事件。
 
 ### GUI 刷新（全为 `Legacy`）
 
@@ -77,6 +78,6 @@
 - **`changelog.json`**：`%AppData%\ArknightsFrameAssistant\PC\changelog.json`，存放从 GitHub Releases API 拉取的发布内容，由 `ReleaseRepository._SaveChangelogCache()` 写入、`ChangelogChecker` 读取。
 - **日志与资源**：`…\PC\logs\`（`afa-*.log` / `critical-*.log`）、`…\PC\resources\`（`FileExtractor` 提取的嵌入资源）。
 
-## 发布流程
+## 发布同步
 
-见 [CONTRIBUTING.md](../../CONTRIBUTING.md) 的「版本发布流程」章节。与国内源同步相关的机制（`release-sync.yml`、`version.json`、5 个 GitHub Secrets、SHA-256 校验）见 [key_designs_base.md](key_designs_base.md#github-action-发布同步)。
+与国内源同步相关的机制（`.github/workflows/release-sync.yml`、`version.json`、5 个 GitHub Secrets、SHA-256 校验）见 [key_designs_base.md](key_designs_base.md#github-action-发布同步)。

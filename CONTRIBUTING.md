@@ -134,6 +134,7 @@ PR表现为：
 │   │   │   ├── settings/         # 设置域
 │   │   │   │   ├── committed_settings.ahk # 已提交配置只读快照
 │   │   │   │   ├── hotkey_conflict_validator.ahk # 热键冲突校验
+│   │   │   │   ├── settings_draft.ahk # 设置草稿值集
 │   │   │   │   └── settings_service.ahk # 唯一配置写口
 │   │   │   └── updater/          # 自动更新模块
 │   │   │       ├── changelog_checker.ahk # 更新公告检查
@@ -151,7 +152,7 @@ PR表现为：
 │   │       ├── status_bar.ahk    # 底部模拟状态栏
 │   │       └── updater_ui.ahk    # 更新 UI（对话框）
 │   └── resources/                # 运行时资源
-│       └── images/               # 关卡检测/按钮模板图像（编译期嵌入，运行时提取）
+│       └── images/               # 图像资源（TakeOverButton_*.png 编译期嵌入，运行时提取）
 ├── .github/                      # GitHub 配置
 │   ├── CODEOWNERS                # 代码所有者
 │   ├── ISSUE_TEMPLATE/           # Issue 模板（Bug/功能/文档/提问）
@@ -177,8 +178,10 @@ PR表现为：
 │   ├── i18n/glossary.md          # 游戏术语官方译法
 │   └── win_docs/                 # Windows API 文档
 ├── test/                         # 手工测试清单
+│   ├── archive/                  # 已归档的历史测试清单（仅维护者手动移入）
 │   ├── template/test_template.md # 测试清单模板
-│   └── finished_test_*.md        # 已完成的测试清单
+│   ├── test_*.md                 # 进行中的测试清单
+│   └── finished_test_*.md        # 已完成、待维护者手动移入 archive 的清单
 ├── AGENTS.md                     # AI 编码助手指南（含铁律速查）
 ├── CONTRIBUTING.md               # 贡献指南
 ├── LICENSE                       # GNU GPL v3.0
@@ -371,7 +374,9 @@ git checkout -b feat/your-feature-name
 
 ### 测试完成标记
 
-当测试完成后，将测试清单文件重命名为 `finished_test_[更改主题].md`（可参考 `test/` 目录下已有的 `finished_test_*.md` 文件）。
+当测试完成后，将测试清单文件重命名为 `finished_test_[更改主题].md`。**代理归档只做改名**：文件保留在 `test/`；**移入 `test/archive/` 是维护者的手动操作**，不要自行移动。
+
+> 代理归档 = 仅重命名。`test/archive/` 只由维护者手动整理，代理和贡献者不要移动清单文件。
 
 ## 社区行为准则
 

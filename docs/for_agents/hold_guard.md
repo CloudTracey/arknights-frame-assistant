@@ -27,7 +27,7 @@
 | `HoldGuard.RegisterTail(pureKey, fn)` | 注册「按住周期结束时的收尾回调」。带松开尾部的动作（如模拟左键点击的 `{LButton Up}`、按住开局暂停的「松开即取消识别」）用它替代原来挂在 `PureKeyWait` 之后的尾部 |
 | `HoldGuard.IsHolding(pureKey)` | 查询该键当前是否处于按住周期（不改变状态）。按住型动作的物理态兜底用它判断"按住周期已结束但收尾回调来不及注册"（按下与松开几乎同时到达） |
 | `HoldGuard.EndHoldMs(pureKey)` | 物理抬起时由 `X Up` 变体调用：结束按住周期 + 执行尾部。**这是正常路径，毫秒级，不经过定时器** |
-| `HoldGuard._Poll()` | 兜底定时器回调：①物理态校验 ②物理态跳变自愈 ③执行因兜底而触发的尾部 |
+| `HoldGuard.Poll()` | 兜底定时器回调：①物理态校验 ②物理态跳变自愈 ③执行因兜底而触发的尾部 |
 
 ### 2.1 结束按住周期的三条路径与优先级
 
@@ -66,9 +66,9 @@
 
 ### 2.5 边界：抬起只是「迟到」而不是「丢失」
 
-定时器可能先按物理态清了按住周期并发了尾部，随后真正的 `X Up` 变体才到达。此时 `KeyForward.InterceptedKeys` / `DownHandled` 已被清空，若无保护，Up 变体可能给游戏补发一个多余的 up。
+定时器可能先按物理态清了按住周期并发了尾部，随后真正的 `X Up` 变体才到达。`HoldGuard.EndHoldMs()` 只清 HoldGuard 自己的状态，不清理 `KeyForward.InterceptedKeys` / `DownHandled`；若无保护，迟到的 Up 变体可能给游戏再补发一个多余的 up。
 
-处理：`KeyForward.ActionUpForward` 在补发前查 `HoldGuard.WasClosedByFallback(pureKey)`——该键的按住周期已由兜底路径收尾过，则跳过本次补发并记 INFO（`迟到抬起`）。
+处理：`KeyForward.ActionUpForward` 在补发前查 `HoldGuard.WasClosedByFallback(pureKey)`——兜底收尾后 `LateUpWindowMs`（1000ms）内返回 true（查询会消费 `_ClosedTick` 标记），跳过本次补发并记 INFO（`迟到抬起`）。
 
 ## 3. 旧模型的历史故障链（2026-02 → 2026-09）
 
@@ -130,7 +130,7 @@ issue 原文只记到「`USleep` 超时 382ms」，2026-09-29 的复现补全了
 |---|---|
 | `/Validate` 加载期检查 | 「按住 A 再按 B，B 松开前 A 是否失效」（issue #286）、「抬起事件丢失后的自愈」、「按住热键 = 按住鼠标左键」的松开手感 |
 
-手工项见 `test/finished_test_pure_key_hold_guard.md`（2026-09-29 全部通过；未覆盖项与过程中发现并修复的问题见该文件末尾）。
+手工项见 `test/archive/finished_test_pure_key_hold_guard.md`（2026-09-29 全部通过；未覆盖项与过程中发现并修复的问题见该文件末尾）。
 
 ## 7. 与线程模型的关系
 

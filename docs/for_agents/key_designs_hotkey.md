@@ -5,7 +5,7 @@
 
 ## 多区服与热路径预算
 
-`GameTarget` 是“目标游戏窗口”的唯一 owner，禁止在热键/监控路径再直接写 `ahk_exe Arknights.exe`（宽松回退集中在 `GameTarget`）。热键触发路径只允许 O(1) 内存查表 + 最多 2 次轻量 Win32 调用（`GetForegroundWindow` / `GetWindowThreadProcessId`）；`ProcessGetPath`、WMI、`RegRead`、`PixelSearch`、文件 IO 一律走定时器慢路径。`GameClientRegistry` 维护 PID→区服缓存并由 `GameMonitor` 400ms 轮询刷新；`GameKeys` 按前台区服取映射，拦截正则为所有已安装区服并集。
+`GameTarget` 是“目标游戏窗口”的唯一 owner，禁止在热键/监控路径再直接写 `ahk_exe Arknights.exe`（宽松回退集中在 `GameTarget`）。热键触发路径只允许 O(1) 内存查表 + 最多 2 次轻量 Win32 调用（`GetForegroundWindow` / `GetWindowThreadProcessId`）；`ProcessGetPath`、WMI、`RegRead`、`PixelSearch`、文件 IO 一律走定时器慢路径。`GameClientRegistry` 维护 PID→区服缓存并由 `GameMonitor` 的轮询刷新；`GameKeys` 按前台区服取映射，拦截正则为所有已安装区服并集。
 
 ### 区服识别要点
 
@@ -20,7 +20,7 @@
 
 ### 扫描范围限制（所有区服共有）
 
-`_FindServerPath` 的 `parent` 只在**每个固定盘的根目录**下匹配，故扫描只覆盖 `<盘符>:\GRYPHLINK\games\Arknights_TC\`；启动器装在更深层级如 `D:\Tools\GRYPHLINK\` 时扫不到。且**整盘有界递归曾在多区服版本试过后回退**：深层路径仍未识别且「识别游戏路径」界面卡死，见 `test/test_multi_server_and_i18n.md` 问题7。该情形靠启动一次游戏由进程路径识别，或手动填「游戏路径」后由启动迁移写入 `GamePath<Id>`。
+`_FindServerPath` 不做递归：它从每个固定盘根按 `profile.ScanPaths`（缺省 `<DirectoryHint>\Arknights.exe`）尝试盘根、`YostarGames`/`Hypergryph Launcher`/`GRYPHLINK` 目录及其下的 `games\`；启动器装在更深层级如 `D:\Tools\GRYPHLINK\` 时扫不到。且**整盘有界递归曾在多区服版本试过后回退**：深层路径仍未识别且「识别游戏路径」界面卡死，见 `test/archive/finished_test_multi_server_and_i18n.md` 问题7。该情形靠启动一次游戏由进程路径识别，或手动填「游戏路径」后由启动迁移写入 `GamePath<Id>`。
 
 ### Map 枚举顺序陷阱
 
@@ -35,7 +35,7 @@
 用 `HotIf(HotkeyContext)` 回调（`core/hotkey/hotkey_service.ahk` 顶部）限制热键作用域：
 
 - 鼠标键/滚轮（LButton/RButton/MButton/XButton1/2/Wheel*）返回 `IsMouseInClient()`（悬停在游戏窗口上才触发，修复窗口外任务栏/桌面点击被吞）。
-- 键盘键返回 `WinActive("ahk_exe Arknights.exe")` **或** `IsMouseInClient()`（#213：游戏失焦时鼠标悬停游戏窗口也能操作，动作层负责激活游戏；该失焦悬停路径受「自定义」页开关 `HotkeyService.GetHoverOperate()` 门控，保存/应用后生效，关闭后键盘键仅活动窗口触发，鼠标键/滚轮不受影响）。`_HoverOperate` 缓存只由已提交快照在启动、保存、应用或单键写入 `HoverOperate` 后写入，设置窗口草稿中的勾选不改变它。启动时 `Config.MigrateHoverOperate()` 执行一次性重置：旧版默认开启用户的 `[Custom] HoverOperate` 写回 0，并在 `[OneShot]` 写 `HoverOperateReset=1`；标记存在后不再重置，用户可在「自定义」页重新勾选，勾选时先弹一次风险确认（每次运行仅一次）。
+- 键盘键返回 `WinActive("ahk_exe Arknights.exe")` **或** `IsMouseInClient()`（#213：游戏失焦时鼠标悬停游戏窗口也能操作，动作层负责激活游戏；该失焦悬停路径受「其他设置 → 自定义」分类的开关 `HotkeyService.GetHoverOperate()` 门控，保存/应用后生效，关闭后键盘键仅活动窗口触发，鼠标键/滚轮不受影响）。`_HoverOperate` 缓存只由已提交快照在启动、保存、应用或单键写入 `HoverOperate` 后写入，设置窗口草稿中的勾选不改变它。启动时 `Config.MigrateHoverOperate()` 执行一次性重置：旧版默认开启用户的 `[Custom] HoverOperate` 写回 0，并在 `[OneShot]` 写 `HoverOperateReset=1`；标记存在后不再重置，用户可在「其他设置 → 自定义」分类重新勾选，勾选时先弹一次风险确认（接受后本次运行不再询问；选“否”则本次不开启）。
 
 **动作包装**（#213，`_WrapAction` 于 `_RegisterOne` 注册时套用）：主热键与 OnUp 型动作执行前 `WinActivate` 游戏 + `WinWaitActive`（超时 `HotkeyService.ActivateTimeoutMs`=200ms 则跳过动作，避免按键发往非游戏窗口），激活后不恢复原窗口（焦点留在游戏）。`noActivate=true` 的动作**只执行、不切换焦点**（全局组的开局开关/按住开局暂停/方案切换/游戏音量在失焦悬停时也会触发，但它们不需要游戏前台，抢焦点反而打断用户当前操作）；守卫补发 Up 变体（`ActionUpForward`）与 SwitchKey 切换键**不包装**。
 
@@ -87,7 +87,7 @@
 - **非拦截键的 Up 变体必须带 `~`**：AHK 的防卡键分支规定——down 变体条件不成立、而同键存在**启用中的吞键 Up 变体**时，down 也会被一并吞掉（`hook.cpp` 中 `hotkey_to_fire_upon_release` 分支；Up 变体带 `~` 即 `fire_with_no_suppress`，放行 down）。若漏掉 `~`，该键在非游戏窗口会被钩子静默吞掉：AFA 侧一条日志都没有，用户看到的是「按键在其它窗口失灵」（返回值窗口恢复，因为 down 变体条件重新成立）。
 - `SuppressUp` 标志（**键级 Map**，按 pureKey 记录，非全局布尔）防 Send 注入的 up 被钩子重新捕获触发 Up 变体导致无限递归。
 - 键名规范化：`PureKeyName` 保留左右修饰键（`<SHIFT`→`lshift`、`>SHIFT`→`rshift`）且统一大小写（防 `a/A` 拼写不一致漏发 Up），`InterceptedKeys` 关闭大小写敏感。
-- `_RegisterOne()` 为所有非滚轮动作键注册 `X Up` 变体（类静态方法引用需 `.Bind(KeyForward)`）：拦截键用 `ActionUpForward` 补发 up，其余用 `_WrapUpHold` 结算按住周期，`~` 前缀与 down 变体一致；`HotkeyOff()` 按注册串逐条注销。
+- `_RegisterOne()` 为非滚轮且非 `OnUp` 的动作键注册 `X Up` 变体（类静态方法引用需 `.Bind(KeyForward)`）：拦截键用 `ActionUpForward` 补发 up，其余用 `_WrapUpHold` 结算按住周期，`~` 前缀与 down 变体一致；`OnUp` 动作只把主回调挂在 `X Up` 上，不再注册补发/按住收尾回调；`HotkeyOff()` 按注册串逐条注销。
 - 失焦边界（按住修饰键 Alt+Tab 切走再松开）已由 DownHandled 机制解决。
 - 守卫判定读 `LevelDetector.IsInLevel()`（无像素检测、无 DPI 切换）。
 - 拦截日志用 Info 级别（同一按住周期经 `InterceptedKeys` 去重，避免 key repeat 刷屏）；**滚轮无 down/up 状态不写 `InterceptedKeys`，另按 100ms 时间窗节流 `KeyForward.ShouldLogGuard()`**——无极/高分辨率滚轮每次独立滚动都走拦截路径，若逐条落盘会形成每档位一次文件 IO 的洪峰，刷爆日志轨。
@@ -129,7 +129,7 @@
 
 **投票而非单点判定是刻意的**：v1.7.2 起默认容差由 3 提到 5/10、关卡内文本识别线加宽，是以误识别率为代价适应更多窗口/屏幕配置——"至少 2 个对象命中"正是挡住单点误识别的那道闸。检测前临时 `SetThreadDpiAwarenessContext(-3)`（`finally` 还原），单拍对每个对象按其区域调用 `SafePixelSearch`（多色 OR 即多次调用，最多 16 次），**不自建抓屏、不做内存扫描**：抓屏内存由 AHK 内部管理，GDI 失败由 `SafePixelSearch` 兜成"未命中"。窗口不存在→复位为不在关卡；窗口未激活→跳过（保持现有状态，回前台自愈）；搜索失败→按未命中处理。
 
-`GuardInLevel` 读 `LevelDetector.IsInLevel()` 判定（无瞬时像素检测）。`ActionCeaseOperations`（放弃行动）只发 `battleLeftPopup`、`ActionBack`（返回上级菜单）只发 ESC——两者功能分离于 v1.6.1；`BackCeaseOperations`（Important 配置项，默认关闭）开启后 `ActionBack` 在 ESC 后补发 `battleLeftPopup`，还原旧版"放弃行动"行为；该开关从已提交配置读取，草稿勾选不改变动作。
+`GuardInLevel` 读 `LevelDetector.IsInLevel()` 判定（无瞬时像素检测）。`ActionCeaseOperations`（放弃行动）只发 `battleLeftPopup`、`ActionBack`（返回上级菜单）只发 ESC——两者功能分离于 v1.6.1；`BackCeaseOperations`（Important 配置项，默认开启）开启后 `ActionBack` 在 ESC 后补发 `battleLeftPopup`，还原旧版"放弃行动"行为；该开关从已提交配置读取，草稿勾选不改变动作。
 
 `InLevelGuard`（Important 配置项，默认关闭）控制 `GuardInLevel` 守卫开关——切换只按 `SettingsService.GetCommitted()` 的已提交值（保存/应用等运行时刷新时同步，草稿勾选不生效）；关闭（`InLevelGuard=0`）后 `LevelDetector` 停止轮询并强制 `InLevel=true`，守卫直接放行（零 I/O）；开启后恢复 333ms 轮询。
 
@@ -155,7 +155,7 @@
 
 `SendDown`/`SendUp`/`Tap(gameFunc)` 三个方法封装了查表+Send 逻辑，接受注册表中的 function 名（如 `"releaseSkill"`），内部转换为用户实际绑定的 AHK 键名，供 `core/hotkey/hotkey_actions.ahk` 调用。`GetInterceptPattern()` 动态生成热键拦截正则。
 
-游戏内绑定的鼠标键（自定义名 `mouseLeft/Right/Middle/Forward/Back` → `LButton/RButton/MButton/XButton2/XButton1`，标准 Unity `Mouse0-4`）同样映射进 `_Bindings` 参与拦截正则。注册表键名前缀匹配 `KEYBOARD_SETTING_V` 应对游戏版本更新。ESC 和 LButton 不经过 GameKeys（不可重新绑定的系统级按键）。
+游戏内绑定的鼠标键（自定义名 `mouseLeft/Right/Middle/Forward/Back` → `LButton/RButton/MButton/XButton2/XButton1`，标准 Unity `Mouse0-4`）同样映射进 `_Bindings` 参与拦截正则。注册表键名前缀匹配 `KEYBOARD_SETTING_V` 应对游戏版本更新。ESC 和 LButton 同样在 Unity 键名映射中（`keyEsc`/`mouseLeft`）；`GetInterceptPattern()` 还会始终附带 `Escape`。
 
 ## Send 注入会触发热键
 
@@ -185,14 +185,14 @@ AHK 优先级规则是"**新线程优先级低于当前线程才不能中断**"�
 
 ## 热键频率阈值
 
-AHK v2 用内置变量 `A_MaxHotkeysPerInterval`（默认 66 热键/2000ms）而非 v1 的 `#MaxHotkeysPerInterval` 指令；被拦截的游戏键每个按键触发 down+up 两个热键，极速连打 WASD 等易超默认值弹警告框，`main.ahk` 已设 200。
+AHK v2 用内置变量 `A_MaxHotkeysPerInterval`（默认 70 热键/2000ms）而非 v1 的 `#MaxHotkeysPerInterval` 指令；被拦截的游戏键每个按键触发 down+up 两个热键，极速连打 WASD 等易超默认值弹警告框，`main.ahk` 已设 200。
 
 **#279 起同时设 `A_HotkeyInterval := 0`**：高分辨率/无级滚轮可轻松超过 200 次/2000ms，触发警告弹窗与系统“嘟嘟”提示音；设 0 的含义是**永久关闭该洪峰告警**（不是调高上限）。已接受的代价：未来若出现“热键自触发循环”将不再有告警兜底，需另行评估热键注册/InputLevel 加固，**不得擅自恢复该告警**。
 
 ## FrameSkip 自定义延迟
 
-三档过帧延迟（16ms/33ms/166ms）可通过"自定义"分类中的"过帧档位1/2/3" Edit 控件自定义。延迟值存为 `FrameSkip*Delay` 自定义配置项，Action 函数每次从 `SettingsService.GetCommitted().GetCustom()` 读取（O(1) 内存查询，无文件读取）；设置窗口里未保存的延迟不生效，保存/应用后使用新提交值，取消保持原值。`GuiManager` 维护 `FrameSkipLabels` Map，`_UpdateHotkeyControlsFromDraft()` 调用的 `_UpdateFrameSkipLabels()` 在应用成功等用草稿回显控件时动态更新"常规作战"标签页的过帧行文本。
+三档过帧热键（id 16ms/33ms/166ms；默认等待 16/30/165ms）可通过"自定义"分类中的"过帧档位1/2/3" Edit 控件自定义。延迟值存为 `FrameSkip*Delay` 自定义配置项，Action 函数每次从 `SettingsService.GetCommitted().GetCustom()` 读取（O(1) 内存查询，无文件读取）；设置窗口里未保存的延迟不生效，保存/应用后使用新提交值，取消保持原值。`GuiManager` 维护 `FrameSkipLabels` Map，`_UpdateHotkeyControlsFromDraft()` 调用的 `_UpdateFrameSkipLabels()` 在应用成功等用草稿回显控件时动态更新"常规作战"标签页的过帧行文本。
 
 ## FileInstall 嵌入资源
 
-编译时通过 `FileInstall` 将 `logo.ico`、`resources/images/TakeOverButton_*.png`（三张代理作战按钮截图）和关卡检测模板（保留备用，PixelSearch 方案不依赖）打包进 exe，运行时由 `FileExtractor.EnsureExtracted()` **统一提取到 `%AppData%\ArknightsFrameAssistant\PC\resources\` 子目录**（避免散落根目录）。`logo.ico` 使用文件大小校验（`FileGetSize`）判断是否需要重新提取以防止旧版本残留。新增需要嵌入的资源时遵循此模式，在 `FileExtractor` 类中添加路径和提取逻辑。
+编译时通过 `FileInstall` 将 `logo.ico`、`resources/images/TakeOverButton_*.png`（三张代理作战按钮截图）打包进 exe，运行时由 `FileExtractor.EnsureExtracted()` **统一提取到 `%AppData%\ArknightsFrameAssistant\PC\resources\` 子目录**（避免散落根目录）。`logo.ico` 使用文件大小校验（`FileGetSize`）判断是否需要重新提取以防止旧版本残留。新增需要嵌入的资源时遵循此模式，在 `FileExtractor` 类中添加路径和提取逻辑。
