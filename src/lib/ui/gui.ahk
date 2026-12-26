@@ -2485,18 +2485,16 @@ class GuiManager {
     }
 
     static _ShowChangelog() {
-        configDir := A_AppData "\ArknightsFrameAssistant\PC"
-        changelogFile := configDir "\changelog.json"
-        if (!FileExist(changelogFile)) {
+        body := ChangelogChecker.GetCurrentVersionBody()
+        if (body != "") {
+            ChangelogUI.Show(Version.Get(), body)
+            return
+        }
+        if (!FileExist(ChangelogChecker.ChangelogFile)) {
             MessageBox.Info(I18n.T("暂无更新公告，请先连接网络检查更新。"), I18n.T("提示"))
             return
         }
-        ChangelogChecker.ChangelogFile := changelogFile
-        body := ChangelogChecker._ReadAndBuildBody()
-        if (body != "")
-            ChangelogUI.Show(Version.Get(), body)
-        else
-            MessageBox.Info(I18n.T("暂无更新公告。"), I18n.T("提示"))
+        MessageBox.Info(I18n.T("暂无更新公告。"), I18n.T("提示"))
     }
 
     ; 启动 GUI 并注册 Alt+F4 退出热键（原为文件末尾顶层副作用）

@@ -1,18 +1,19 @@
 ; == 更新源仓库 ==
-; 承载版本检查的 GitHub/国内源实现与 changelog 缓存，供 VersionChecker 门面调用。
+; 承载版本检查的 GitHub/国内源实现与按需日志获取，供 VersionChecker / ChangelogChecker 调用。
 
 class ReleaseRepository {
     ; GitHub API地址（完整列表，含预发布）
-    static ApiUrl := "https://api.github.com/repos/CloudTracey/arknights-frame-assistant/releases"
+    static ApiUrl := "https://api.github.com/repos/CloudTracey/arknights-frame-assistant/releases?per_page=100"
 
     ; GitHub API地址（仅正式版）
     static StableApiUrl := "https://api.github.com/repos/CloudTracey/arknights-frame-assistant/releases/latest"
 
-    ; 国内源 CDN 基地址（正式版和测试版分别拼接 /stable/version.json 和 /beta/version.json）
+    ; 国内源 CDN 基地址（正式版和测试版分别拼接 /stable/... 和 /beta/...）
     static CdnBaseUrl := "https://release.arknightsframeassistant.com"
 
-    ; 缓存文件路径
-    static CacheFile := ""
+    ; GitHub 条件请求缓存文件（按接口区分）
+    static GithubLatestCacheFile := ""
+    static GithubReleasesCacheFile := ""
 
     ; 检查结果实际来源标识
     static SourceGithub := "github"
@@ -55,6 +56,9 @@ class ReleaseRepository {
             VersionChecker._Log("GitHub Token长度: " StrLen(gitHubToken))
         }
 
+        cacheFile := isStable ? this.GithubLatestCacheFile : this.GithubReleasesCacheFile
+        cached := this._LoadGithubCheckCache(cacheFile)
+
         ; 构建请求头Map（用于日志）
         headersMap := Map(
             "Accept", "application/vnd.github.v3+json",
@@ -62,6 +66,8 @@ class ReleaseRepository {
         )
         if (gitHubToken != "")
             headersMap["Authorization"] := "token " gitHubToken
+        if (IsObject(cached))
+            headersMap["If-None-Match"] := cached.etag
 
         VersionChecker._LogRequest("VERSION_CHECK_REQUEST", apiUrl, "GET", headersMap)
 
@@ -70,6 +76,14 @@ class ReleaseRepository {
             if (req.error != "") {
                 VersionChecker._Log("创建HTTP请求失败: " req.error)
                 return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("网络错误: {1}", req.error)}
+            }
+
+            if (IsObject(cached)) {
+                try req.http.SetRequestHeader("If-None-Match", cached.etag)
+                catch {
+                    VersionChecker._Log("设置 If-None-Match 失败，改用普通请求")
+                    cached := ""
+                }
             }
 
             VersionChecker._Log("发送请求...")
@@ -99,104 +113,114 @@ class ReleaseRepository {
                 VersionChecker._Log("检测到API频率限制")
                 return {status: "rate_limited", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("API请求频率超限。请在设置中配置GitHub Token以提高配额"), suggestToken: true}
             }
-            if (resp.statusCode != 200) {
+
+            prefetchedReleases := []
+            if (resp.statusCode = 304) {
+                if (!IsObject(cached)) {
+                    VersionChecker._Log("收到304但无可用条件缓存")
+                    return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("服务器返回错误: {1} {2}", resp.statusCode, resp.statusText)}
+                }
+                VersionChecker._Log("GitHub 响应未变化（304），复用上次检查结果")
+                remoteVersion := cached.remoteVersion
+                downloadUrl := cached.downloadUrl
+                expectedHash := cached.expectedHash
+            } else if (resp.statusCode = 200) {
+                if (isStable) {
+                    ; 正式版：/releases/latest 返回单个对象
+                    remoteVersion := VersionUtils.ExtractJsonValue(resp.body, "tag_name")
+                    downloadUrl := VersionUtils.ExtractJsonValue(resp.body, "browser_download_url")
+
+                    ; 提取 AFA.exe asset 的 SHA-256 摘要（GitHub 格式 sha256:<hex>，剥离前缀；限定 AFA.exe asset，避免多 asset 时命中其他文件）
+                    expectedHash := ""
+                    if (RegExMatch(resp.body, '"name"\s*:\s*"AFA\.exe".*?"digest"\s*:\s*"sha256:([0-9a-fA-F]{64})"', &hashMatch))
+                        expectedHash := hashMatch[1]
+
+                    VersionChecker._Log("解析结果（正式版） - 远程版本: " remoteVersion)
+                    VersionChecker._Log("解析结果（正式版） - 下载地址: " downloadUrl)
+
+                    if (remoteVersion = "" || downloadUrl = "") {
+                        VersionChecker._Log("无法解析版本信息")
+                        return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("无法解析版本信息")}
+                    }
+
+                    this._SaveGithubCheckCache(cacheFile, resp.etag, remoteVersion, downloadUrl, expectedHash)
+                } else {
+                    ; 测试版：/releases 返回数组，解析所有发布并找到最高版本
+                    releases := VersionUtils.ParseReleasesArray(resp.body)
+                    nextPageUrl := this._GetNextPageLink(resp.headers)
+                    pageCount := 1
+                    Loop {
+                        if (nextPageUrl = "")
+                            break
+                        pageCount += 1
+                        if (pageCount > 100) {
+                            VersionChecker._Log("GitHub releases 分页超过上限")
+                            return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("无法解析版本信息")}
+                        }
+                        pageResp := this._RequestGithubReleasesPage(nextPageUrl, gitHubToken)
+                        if (!pageResp.ok) {
+                            VersionChecker._Log("GitHub releases 分页请求失败: " pageResp.statusCode)
+                            return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("无法解析版本信息")}
+                        }
+                        pageReleases := VersionUtils.ParseReleasesArray(pageResp.body)
+                        if (pageReleases.Length = 0) {
+                            VersionChecker._Log("GitHub releases 分页内容为空")
+                            return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("无法解析版本信息")}
+                        }
+                        for release in pageReleases
+                            releases.Push(release)
+                        nextPageUrl := this._GetNextPageLink(pageResp.headers)
+                    }
+                    VersionChecker._Log("解析到 " releases.Length " 个发布版本")
+
+                    if (releases.Length = 0) {
+                        VersionChecker._Log("无法解析版本信息")
+                        return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("无法解析版本信息")}
+                    }
+
+                    ; 找出SemVer最高的版本（包含正式版和预发布版）
+                    bestIndex := 1
+                    Loop releases.Length - 1 {
+                        idx := A_Index + 1
+                        if (VersionUtils.CompareVersions(releases[bestIndex].tag_name, releases[idx].tag_name) < 0)
+                            bestIndex := idx
+                    }
+                    bestRelease := releases[bestIndex]
+
+                    remoteVersion := bestRelease.tag_name
+                    downloadUrl := bestRelease.downloadUrl
+                    expectedHash := bestRelease.HasProp("expectedHash") ? bestRelease.expectedHash : ""
+                    VersionChecker._Log("解析结果（测试版） - 最高远程版本: " remoteVersion)
+                    VersionChecker._Log("解析结果（测试版） - 下载地址: " downloadUrl)
+
+                    if (remoteVersion = "" || downloadUrl = "") {
+                        VersionChecker._Log("无法解析版本信息")
+                        return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("无法解析版本信息")}
+                    }
+
+                    this._SaveGithubCheckCache(cacheFile, resp.etag, remoteVersion, downloadUrl, expectedHash)
+                    prefetchedReleases := releases
+                }
+            } else {
                 VersionChecker._Log("服务器返回非200状态码: " resp.statusCode)
                 return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("服务器返回错误: {1} {2}", resp.statusCode, resp.statusText)}
             }
 
-            ; 根据渠道解析响应
-            if (isStable) {
-                ; 正式版：/releases/latest 返回单个对象
-                remoteVersion := VersionUtils.ExtractJsonValue(resp.body, "tag_name")
-                downloadUrl := VersionUtils.ExtractJsonValue(resp.body, "browser_download_url")
+            ; 比较版本
+            compareResult := VersionUtils.CompareVersions(localVersion, remoteVersion)
+            VersionChecker._Log("版本比较结果: " compareResult " (-1=需更新, 0=相同, 1=本地更新)")
 
-                ; 提取 AFA.exe asset 的 SHA-256 摘要（GitHub 格式 sha256:<hex>，剥离前缀；限定 AFA.exe asset，避免多 asset 时命中其他文件）
-                expectedHash := ""
-                if (RegExMatch(resp.body, '"name"\s*:\s*"AFA\.exe".*?"digest"\s*:\s*"sha256:([0-9a-fA-F]{64})"', &hashMatch))
-                    expectedHash := hashMatch[1]
-
-                ; 额外请求全量 releases 用于 changelog
-                allReleases := this._FetchAllReleases(gitHubToken)
-                if (allReleases.Length > 0) {
-                    this._SaveChangelogCache(allReleases)
-                }
-                changelogBody := (allReleases.Length > 0) ? this._BuildChangelogBody(localVersion, allReleases) : ""
-                VersionChecker._Log("解析结果（正式版） - 远程版本: " remoteVersion)
-                VersionChecker._Log("解析结果（正式版） - 下载地址: " downloadUrl)
-
-                if (remoteVersion = "" || downloadUrl = "") {
-                    VersionChecker._Log("无法解析版本信息")
-                    return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("无法解析版本信息")}
-                }
-
-                ; 保存到缓存
-                this._SaveToCache(remoteVersion, downloadUrl)
-
-                ; 比较版本
-                compareResult := VersionUtils.CompareVersions(localVersion, remoteVersion)
-                VersionChecker._Log("版本比较结果: " compareResult " (-1=需更新, 0=相同, 1=本地更新)")
-
-                if (compareResult < 0) {
-                    VersionChecker._Log("发现新版本: " remoteVersion)
-                    Logger.Info("VersionChecker", "发现新版本：" remoteVersion)
-                    return {status: "update_available", localVersion: localVersion, remoteVersion: remoteVersion, downloadUrl: downloadUrl, expectedHash: expectedHash, changelogBody: changelogBody, source: this.SourceGithub}
-                } else {
-                    VersionChecker._Log("已是最新版本")
-                    Logger.Info("VersionChecker", "已是最新版本")
-                    return {status: "up_to_date", localVersion: localVersion, remoteVersion: remoteVersion, downloadUrl: ""}
-                }
+            if (compareResult < 0) {
+                VersionChecker._Log("发现新版本: " remoteVersion)
+                Logger.Info("VersionChecker", "发现新版本：" remoteVersion)
+                result := {status: "update_available", localVersion: localVersion, remoteVersion: remoteVersion, downloadUrl: downloadUrl, expectedHash: expectedHash, source: this.SourceGithub}
+                if (prefetchedReleases.Length > 0)
+                    result.prefetchedReleases := prefetchedReleases
+                return result
             } else {
-                ; 测试版：/releases 返回数组，解析所有发布并找到最高版本
-                releases := VersionUtils.ParseReleasesArray(resp.body)
-
-                ; 保存 changelog 缓存
-                if (releases.Length > 0) {
-                    this._SaveChangelogCache(releases)
-                }
-                changelogBody := (releases.Length > 0) ? this._BuildChangelogBody(localVersion, releases) : ""
-                VersionChecker._Log("解析到 " releases.Length " 个发布版本")
-
-                if (releases.Length = 0) {
-                    VersionChecker._Log("无法解析版本信息")
-                    return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("无法解析版本信息")}
-                }
-
-                ; 找出SemVer最高的版本（包含正式版和预发布版）
-                bestIndex := 1
-                Loop releases.Length - 1 {
-                    idx := A_Index + 1
-                    if (VersionUtils.CompareVersions(releases[bestIndex].tag_name, releases[idx].tag_name) < 0)
-                        bestIndex := idx
-                }
-                bestRelease := releases[bestIndex]
-
-                remoteVersion := bestRelease.tag_name
-                downloadUrl := bestRelease.downloadUrl
-                expectedHash := bestRelease.HasProp("expectedHash") ? bestRelease.expectedHash : ""
-                VersionChecker._Log("解析结果（测试版） - 最高远程版本: " remoteVersion)
-                VersionChecker._Log("解析结果（测试版） - 下载地址: " downloadUrl)
-
-                if (remoteVersion = "" || downloadUrl = "") {
-                    VersionChecker._Log("无法解析版本信息")
-                    return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("无法解析版本信息")}
-                }
-
-                ; 保存到缓存
-                this._SaveToCache(remoteVersion, downloadUrl)
-
-                ; 比较版本
-                compareResult := VersionUtils.CompareVersions(localVersion, remoteVersion)
-                VersionChecker._Log("版本比较结果: " compareResult " (-1=需更新, 0=相同, 1=本地更新)")
-
-                if (compareResult < 0) {
-                    VersionChecker._Log("发现新版本: " remoteVersion)
-                    Logger.Info("VersionChecker", "发现新版本：" remoteVersion)
-                    return {status: "update_available", localVersion: localVersion, remoteVersion: remoteVersion, downloadUrl: downloadUrl, expectedHash: expectedHash, changelogBody: changelogBody, source: this.SourceGithub}
-                } else {
-                    VersionChecker._Log("已是最新版本")
-                    Logger.Info("VersionChecker", "已是最新版本")
-                    return {status: "up_to_date", localVersion: localVersion, remoteVersion: remoteVersion, downloadUrl: ""}
-                }
+                VersionChecker._Log("已是最新版本")
+                Logger.Info("VersionChecker", "已是最新版本")
+                return {status: "up_to_date", localVersion: localVersion, remoteVersion: remoteVersion, downloadUrl: ""}
             }
         } catch as err {
             errorInfo := VersionChecker._ParseErrorInfo(err)
@@ -215,7 +239,7 @@ class ReleaseRepository {
     }
 
     ; 内部：从国内源（COS+CDN）检查更新
-    ; 返回格式与 _CheckFromGithub 一致
+    ; 返回格式与 CheckGithub 一致
     ; 正式版：仅查 /stable；测试版：查 /beta + /stable 取最高版本（与 GitHub 行为对齐）
     static CheckDomestic(localVersion, committed) {
         updateChannel := committed.GetImportant("UpdateChannel")
@@ -267,23 +291,65 @@ class ReleaseRepository {
         }
     }
 
-    ; 内部：从国内源指定渠道拉取 version.json 并解析
+    ; 内部：从国内源指定渠道读取轻量清单；清单缺失或无效时回退旧版 version.json
     static _CheckDomesticChannel(localVersion, channelPath) {
-        jsonUrl := this.CdnBaseUrl channelPath "/version.json"
+        latestUrl := this.CdnBaseUrl channelPath "/latest.json"
+        latest := this._RequestDomesticJson(latestUrl, localVersion)
 
-        VersionChecker._Log("URL: " jsonUrl)
+        if (latest.ok) {
+            remoteVersion := VersionUtils.ExtractJsonValue(latest.body, "version")
+            downloadUrl := VersionUtils.ExtractJsonValue(latest.body, "downloadUrl")
+            expectedHash := VersionUtils.ExtractJsonValue(latest.body, "sha256")
+            if (StrLen(remoteVersion) > 0 && StrLen(downloadUrl) > 0 && this._IsValidSha256(expectedHash))
+                return this._BuildDomesticCheckResult(localVersion, remoteVersion, downloadUrl, expectedHash)
+            VersionChecker._Log("新版清单无效或 sha256 格式错误，回退读取旧版 version.json")
+        } else if (!latest.gotResponse) {
+            return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: latest.message}
+        } else {
+            VersionChecker._Log("新版清单返回非200状态码: " latest.statusCode "，回退读取旧版 version.json")
+        }
 
+        legacyUrl := this.CdnBaseUrl channelPath "/version.json"
+        legacy := this._RequestDomesticJson(legacyUrl, localVersion)
+        if (!legacy.ok) {
+            if (!legacy.gotResponse)
+                return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: legacy.message}
+            VersionChecker._Log("国内源返回非200状态码: " legacy.statusCode)
+            return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("国内源返回错误: {1}", legacy.statusCode)}
+        }
+
+        remoteVersion := VersionUtils.ExtractJsonValue(legacy.body, "version")
+        downloadUrl := VersionUtils.ExtractJsonValue(legacy.body, "downloadUrl")
+        expectedHash := VersionUtils.ExtractJsonValue(legacy.body, "sha256")
+        if (StrLen(remoteVersion) = 0 || StrLen(downloadUrl) = 0) {
+            VersionChecker._Log("无法解析国内源 version.json")
+            return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("无法解析版本信息")}
+        }
+
+        releases := VersionUtils.ParseReleasesArray(legacy.body)
+        result := this._BuildDomesticCheckResult(localVersion, remoteVersion, downloadUrl, expectedHash)
+        if (result.status = "update_available" && releases.Length > 0)
+            result.prefetchedReleases := releases
+        return result
+    }
+
+    ; 内部：请求国内源 JSON，返回结构化结果（不包含版本语义）
+    static _RequestDomesticJson(url, localVersion) {
         headersMap := Map(
             "Accept", "application/json",
             "User-Agent", "ArknightsFrameAssistant/" localVersion
         )
-        VersionChecker._LogRequest("DOMESTIC_CHECK_REQUEST", jsonUrl, "GET", headersMap)
+        VersionChecker._Log("URL: " url)
+        VersionChecker._LogRequest("DOMESTIC_CHECK_REQUEST", url, "GET", headersMap)
+
+        result := {ok: false, gotResponse: false, statusCode: 0, body: "", message: ""}
 
         try {
-            req := VersionChecker._CreateHttpRequest(jsonUrl, "", "application/json")
+            req := VersionChecker._CreateHttpRequest(url, "", "application/json")
             if (req.error != "") {
                 VersionChecker._Log("国内源HTTP请求创建失败: " req.error)
-                return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("网络错误: {1}", req.error)}
+                result.message := I18n.T("网络错误: {1}", req.error)
+                return result
             }
 
             req.http.Send()
@@ -295,69 +361,105 @@ class ReleaseRepository {
                 if (A_TickCount - checkStart > this.TimeoutMs) {
                     try req.http.Abort()
                     VersionChecker._Log("国内源版本检查超时")
-                    return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("请求超时，请检查网络连接")}
+                    result.message := I18n.T("请求超时，请检查网络连接")
+                    return result
                 }
             }
 
             resp := VersionChecker._GetResponseInfo(req.http)
             VersionChecker._LogResponse("DOMESTIC_CHECK_RESPONSE", resp.statusCode, resp.statusText, resp.headers, resp.body)
+            result.gotResponse := true
+            result.statusCode := resp.statusCode
+            result.body := resp.body
 
-            if (resp.statusCode != 200) {
-                VersionChecker._Log("国内源返回非200状态码: " resp.statusCode)
-                return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("国内源返回错误: {1}", resp.statusCode)}
-            }
-
-            ; 解析 version.json
-            remoteVersion := VersionUtils.ExtractJsonValue(resp.body, "version")
-            downloadUrl := VersionUtils.ExtractJsonValue(resp.body, "downloadUrl")
-            expectedHash := VersionUtils.ExtractJsonValue(resp.body, "sha256")
-
-            VersionChecker._Log("解析结果 - 远程版本: " remoteVersion)
-            VersionChecker._Log("解析结果 - 下载地址: " downloadUrl)
-
-            if (remoteVersion = "" || downloadUrl = "") {
-                VersionChecker._Log("无法解析国内源 version.json")
-                return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("无法解析版本信息")}
-            }
-
-            ; 解析 releases 数组用于 changelog 缓存
-            releases := VersionUtils.ParseReleasesArray(resp.body)
-            if (releases.Length > 0) {
-                this._SaveChangelogCache(releases)
-            }
-            changelogBody := (releases.Length > 0) ? this._BuildChangelogBody(localVersion, releases) : ""
-
-            ; 保存到缓存
-            this._SaveToCache(remoteVersion, downloadUrl)
-
-            ; 比较版本
-            compareResult := VersionUtils.CompareVersions(localVersion, remoteVersion)
-            VersionChecker._Log("版本比较结果: " compareResult)
-
-            if (compareResult < 0) {
-                VersionChecker._Log("国内源发现新版本: " remoteVersion)
-                Logger.Info("VersionChecker", "国内源发现新版本：" remoteVersion)
-                return {status: "update_available", localVersion: localVersion, remoteVersion: remoteVersion, downloadUrl: downloadUrl, expectedHash: expectedHash, changelogBody: changelogBody, source: this.SourceDomestic}
+            if (resp.statusCode = 200) {
+                result.ok := true
             } else {
-                VersionChecker._Log("已是最新版本（国内源）")
-                Logger.Info("VersionChecker", "已是最新版本（国内源）")
-                return {status: "up_to_date", localVersion: localVersion, remoteVersion: remoteVersion, downloadUrl: ""}
+                result.message := I18n.T("国内源返回错误: {1}", resp.statusCode)
             }
+            return result
         } catch as err {
             errorInfo := VersionChecker._ParseErrorInfo(err)
             VersionChecker._Log("国内源检查异常: " errorInfo.desc)
-            return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("国内源检查失败: {1}", errorInfo.desc)}
+            result.message := I18n.T("国内源检查失败: {1}", errorInfo.desc)
+            return result
         }
     }
 
-    ; 内部：用单个源检查更新（带重试，最多 3 次）
-    ; checkFn: 一个 Func 对象，签名为 (localVersion, committed) → result
+    ; 内部：用已解析的远程版本信息完成比较
+    static _BuildDomesticCheckResult(localVersion, remoteVersion, downloadUrl, expectedHash) {
+        VersionChecker._Log("解析结果 - 远程版本: " remoteVersion)
+        VersionChecker._Log("解析结果 - 下载地址: " downloadUrl)
 
+        if (StrLen(remoteVersion) = 0 || StrLen(downloadUrl) = 0) {
+            VersionChecker._Log("无法解析国内源 version.json")
+            return {status: "check_failed", localVersion: localVersion, remoteVersion: "", downloadUrl: "", message: I18n.T("无法解析版本信息")}
+        }
+
+        compareResult := VersionUtils.CompareVersions(localVersion, remoteVersion)
+        VersionChecker._Log("版本比较结果: " compareResult)
+
+        if (compareResult < 0) {
+            VersionChecker._Log("国内源发现新版本: " remoteVersion)
+            Logger.Info("VersionChecker", "国内源发现新版本：" remoteVersion)
+            return {status: "update_available", localVersion: localVersion, remoteVersion: remoteVersion, downloadUrl: downloadUrl, expectedHash: expectedHash, source: this.SourceDomestic}
+        } else {
+            VersionChecker._Log("已是最新版本（国内源）")
+            Logger.Info("VersionChecker", "已是最新版本（国内源）")
+            return {status: "up_to_date", localVersion: localVersion, remoteVersion: remoteVersion, downloadUrl: ""}
+        }
+    }
+
+    ; 内部：按更新源获取完整更新日志；来源由 ChangelogChecker 按需调用
+    static FetchChangelog(source, committed) {
+        if (source = this.SourceGithub) {
+            gitHubToken := ""
+            if (committed.GetImportant("UseGitHubToken") == 1)
+                gitHubToken := committed.GetImportant("GitHubToken")
+            return this._FetchAllReleases(gitHubToken)
+        }
+        if (source = this.SourceDomestic)
+            return this._FetchDomesticChangelog()
+        return []
+    }
+
+    ; 内部：GitHub /releases 全量（含正文），仅在需要日志时请求
     static _FetchAllReleases(token := "") {
-        try {
-            req := VersionChecker._CreateHttpRequest(this.ApiUrl, token)
-            if (req.error != "")
+        releases := []
+        url := this.ApiUrl
+        pageCount := 0
+        Loop {
+            pageCount += 1
+            if (pageCount > 100) {
+                VersionChecker._Log("GitHub releases 分页超过上限")
                 return []
+            }
+
+            resp := this._RequestGithubReleasesPage(url, token)
+            if (!resp.ok)
+                return []
+
+            pageReleases := VersionUtils.ParseReleasesArray(resp.body)
+            if (pageCount > 1 && pageReleases.Length = 0)
+                return []
+            for release in pageReleases
+                releases.Push(release)
+
+            url := this._GetNextPageLink(resp.headers)
+            if (url = "")
+                break
+        }
+        return releases
+    }
+
+    ; 内部：请求 GitHub releases 的某一页
+    static _RequestGithubReleasesPage(url, token := "") {
+        try {
+            req := VersionChecker._CreateHttpRequest(url, token)
+            if (req.error != "") {
+                VersionChecker._Log("GitHub releases 请求创建失败: " req.error)
+                return {ok: false, statusCode: 0, statusText: "", headers: "", body: ""}
+            }
 
             req.http.Send()
             start := A_TickCount
@@ -367,154 +469,116 @@ class ReleaseRepository {
                     break
                 if (A_TickCount - start > this.TimeoutMs) {
                     try req.http.Abort()
+                    VersionChecker._Log("GitHub releases 请求超时")
+                    return {ok: false, statusCode: 0, statusText: "", headers: "", body: ""}
+                }
+            }
+
+            resp := VersionChecker._GetResponseInfo(req.http)
+            VersionChecker._LogResponse("GITHUB_RELEASES_RESPONSE", resp.statusCode, resp.statusText, resp.headers, resp.body)
+            resp.ok := (resp.statusCode = 200)
+            return resp
+        } catch as err {
+            VersionChecker._Log("GitHub releases 请求异常: " err.Message)
+            return {ok: false, statusCode: 0, statusText: "", headers: "", body: ""}
+        }
+    }
+
+    ; 内部：从 GitHub 的 Link 响应头读取下一页地址
+    static _GetNextPageLink(headers) {
+        if RegExMatch(headers, 'i)<([^>]+)>\s*;\s*rel="next"', &nextMatch)
+            return nextMatch[1]
+        return ""
+    }
+
+    ; 内部：国内源共享日志文件
+    static _FetchDomesticChangelog() {
+        url := this.CdnBaseUrl "/changelog.json"
+        VersionChecker._Log("国内源日志 URL: " url)
+        try {
+            req := VersionChecker._CreateHttpRequest(url, "", "application/json")
+            if (req.error != "") {
+                VersionChecker._Log("国内源日志HTTP请求创建失败: " req.error)
+                return []
+            }
+
+            req.http.Send()
+            start := A_TickCount
+            Loop {
+                Sleep(50)
+                if (req.http.readyState >= 4)
+                    break
+                if (A_TickCount - start > this.TimeoutMs) {
+                    try req.http.Abort()
+                    VersionChecker._Log("国内源日志请求超时")
                     return []
                 }
             }
 
             resp := VersionChecker._GetResponseInfo(req.http)
-            if (resp.statusCode != 200)
+            VersionChecker._LogResponse("DOMESTIC_CHANGELOG_RESPONSE", resp.statusCode, resp.statusText, resp.headers, resp.body)
+            if (resp.statusCode != 200) {
+                VersionChecker._Log("国内源日志返回非200状态码: " resp.statusCode)
                 return []
+            }
 
             return VersionUtils.ParseReleasesArray(resp.body)
-        } catch {
+        } catch as err {
+            VersionChecker._Log("国内源日志获取异常: " err.Message)
             return []
         }
     }
 
-
-    ; 内部：从缓存加载
-    ; 返回: {version, url} 或 false（缓存无效或过期）
-    static _LoadFromCache() {
-        if (!FileExist(this.CacheFile))
-            return false
-
+    ; 内部：读取 GitHub 条件请求缓存
+    static _LoadGithubCheckCache(cacheFile) {
+        if (StrLen(cacheFile) = 0 || !FileExist(cacheFile))
+            return ""
         try {
-            content := FileRead(this.CacheFile)
-
-            ; 解析缓存JSON
-            version := VersionUtils.ExtractJsonValue(content, "latestVersion")
-            url := VersionUtils.ExtractJsonValue(content, "downloadUrl")
-
-            if (version = "" || url = "")
-                return false
-
-            return {version: version, url: url}
-
+            content := FileRead(cacheFile, "UTF-8")
+            etag := this._ExtractJsonStringField(content, "etag")
+            remoteVersion := this._ExtractJsonStringField(content, "version")
+            downloadUrl := this._ExtractJsonStringField(content, "downloadUrl")
+            expectedHash := this._ExtractJsonStringField(content, "expectedHash")
+            if (StrLen(etag) = 0 || StrLen(remoteVersion) = 0 || StrLen(downloadUrl) = 0)
+                return ""
+            return {etag: etag, remoteVersion: remoteVersion, downloadUrl: downloadUrl, expectedHash: expectedHash}
         } catch {
-            return false
+            return ""
         }
     }
 
-    ; 内部：保存到缓存
-    static _SaveToCache(version, url) {
+    ; 内部：保存 GitHub 条件请求缓存
+    static _SaveGithubCheckCache(cacheFile, etag, remoteVersion, downloadUrl, expectedHash) {
+        if (StrLen(cacheFile) = 0 || StrLen(etag) = 0)
+            return
         try {
-            ; 确保目录存在
-            SplitPath(this.CacheFile, , &cacheDir)
+            SplitPath(cacheFile, , &cacheDir)
             if (!DirExist(cacheDir))
                 DirCreate(cacheDir)
 
-            ; 使用Chr(34)构建JSON字符串，避免转义问题
-            q := Chr(34)  ; 双引号
-            json := "{" q "latestVersion" q ":" q version q "," q "downloadUrl" q ":" q url q "}"
+            json := '{"etag":"' VersionUtils.EscapeJsonString(etag) '","version":"' VersionUtils.EscapeJsonString(remoteVersion) '","downloadUrl":"' VersionUtils.EscapeJsonString(downloadUrl) '","expectedHash":"' VersionUtils.EscapeJsonString(expectedHash) '"}'
 
-            if (FileExist(this.CacheFile))
-                FileDelete(this.CacheFile)
-            FileAppend(json, this.CacheFile, "UTF-8")
-        } catch Error as err {
-            ; 缓存失败不影响主流程，但记录警告
-            Logger.Warn("VersionChecker", "保存缓存失败：" err.Message)
+            if (FileExist(cacheFile))
+                FileDelete(cacheFile)
+            FileAppend(json, cacheFile, "UTF-8")
+        } catch as err {
+            Logger.Warn("VersionChecker", "保存 GitHub 条件请求缓存失败：" err.Message)
         }
     }
 
-    ; 获取并缓存全部 changelog 数据（不进行版本比较）
-    ; 用于首次启动 / 从旧版本升级时生成 changelog.json
-    static FetchChangelogCache() {
-        committed := SettingsService.GetCommitted()
-        useGitHubToken := committed.GetImportant("UseGitHubToken")
-        gitHubToken := ""
-        if (useGitHubToken == 1)
-            gitHubToken := committed.GetImportant("GitHubToken")
-
-        VersionChecker._Log("========== 获取 Changelog 缓存 ==========")
-        releases := this._FetchAllReleases(gitHubToken)
-        if (releases.Length > 0) {
-            this._SaveChangelogCache(releases)
-            VersionChecker._Log("Changelog 缓存已保存，共 " releases.Length " 个版本")
-            return true
-        }
-        VersionChecker._Log("获取 Changelog 缓存失败（无网络或API不可用）")
-        return false
-    }
-
-    ; 内部：保存 changelog 缓存到 changelog.json
-    static _SaveChangelogCache(releases) {
-        try {
-            configDir := A_AppData "\ArknightsFrameAssistant\PC"
-            changelogFile := configDir "\changelog.json"
-            if (!DirExist(configDir))
-                DirCreate(configDir)
-
-            json := '{"versions":['
-            firstAdded := false
-            for release in releases {
-                if (release.body = "")
-                    continue
-                if (firstAdded)
-                    json .= ","
-                escapedBody := VersionUtils.EscapeJsonString(release.body)
-                json .= '{"tag_name":"' release.tag_name '","body":"' escapedBody '","date":"' release.date '"}'
-                firstAdded := true
-            }
-            json .= ']}'
-
-            if (FileExist(changelogFile))
-                FileDelete(changelogFile)
-            FileAppend(json, changelogFile, "UTF-8")
-        } catch Error as err {
-            Logger.Warn("VersionChecker", "保存 changelog 缓存失败：" err.Message)
-        }
-    }
-
-    ; 内部：构建更新提示用的 changelog 文本（筛选高于 localVersion 的版本，降序排列）
-    static _BuildChangelogBody(localVersion, releases) {
-        newerReleases := []
-        for release in releases {
-            if (release.body = "")
-                continue
-            if (VersionUtils.CompareVersions(localVersion, release.tag_name) < 0) {
-                newerReleases.Push(release)
-            }
-        }
-
-        if (newerReleases.Length = 0)
+    ; 内部：从缓存 JSON 里读取可含转义字符的字符串字段
+    static _ExtractJsonStringField(json, key) {
+        q := Chr(34)
+        escapedKey := VersionUtils.EscapeRegex(key)
+        pattern := q escapedKey q "\s*:\s*" q
+        if (!RegExMatch(json, pattern, &match))
             return ""
-
-        ; 降序排列（最高版本在前）
-        Loop newerReleases.Length - 1 {
-            Loop newerReleases.Length - A_Index {
-                if (VersionUtils.CompareVersions(newerReleases[A_Index].tag_name, newerReleases[A_Index + 1].tag_name) < 0) {
-                    temp := newerReleases[A_Index]
-                    newerReleases[A_Index] := newerReleases[A_Index + 1]
-                    newerReleases[A_Index + 1] := temp
-                }
-            }
-        }
-
-        body := ""
-        for i, release in newerReleases {
-            localizedBody := ChangelogFormat.LocalizeBody(release.body)
-            dateHeaderPattern := "m)^## (\d{4}-\d{2}-\d{2})"
-            cleanBody := RegExReplace(localizedBody, dateHeaderPattern, "## " release.tag_name " ($1)")
-            if (i > 1)
-                body .= "`r`n`r`n---`r`n`r`n"
-            body .= cleanBody
-        }
-        return body
+        quotePos := match.Pos[0] + StrLen(match[0]) - 1
+        return VersionUtils.UnescapeJsonString(VersionUtils.ExtractJsonStringValue(json, quotePos))
     }
 
-
-
-
-
-
+    ; 内部：轻量清单的 SHA-256 必须是 64 位十六进制
+    static _IsValidSha256(value) {
+        return RegExMatch(value, "^[0-9a-fA-F]{64}$") > 0
+    }
 }
