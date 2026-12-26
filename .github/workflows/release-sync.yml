@@ -91,7 +91,7 @@ jobs:
         run: |
           gh api repos/CloudTracey/arknights-frame-assistant/releases \
             --paginate \
-            --jq '.[] | {tag_name, body, published_at, prerelease, assets: [.assets[]? | {browser_download_url}]}' \
+            --jq '.[] | {tag_name, body, published_at, prerelease, assets: [.assets[]? | {name, browser_download_url, digest}]}' \
             > /tmp/all_releases.jsonl
           echo "Fetched $(wc -l < /tmp/all_releases.jsonl) releases from GitHub API"
 
@@ -130,10 +130,11 @@ jobs:
           tccli configure set secretKey ${{ secrets.COS_SECRET_KEY }}
           tccli configure set region ${{ secrets.COS_REGION }}
           DOMAIN="${{ secrets.CDN_DOMAIN }}"
+          BASE_PATHS="\"https://${DOMAIN}/stable/version.json\", \"https://${DOMAIN}/beta/version.json\", \"https://${DOMAIN}/stable/latest.json\", \"https://${DOMAIN}/beta/latest.json\", \"https://${DOMAIN}/changelog.json\""
           if [ "${{ steps.channel.outputs.name }}" = "stable" ]; then
-            PATHS="[\"https://${DOMAIN}/latest/AFA.exe\", \"https://${DOMAIN}/latest/sha256.txt\", \"https://${DOMAIN}/stable/version.json\", \"https://${DOMAIN}/beta/version.json\"]"
+            PATHS="[\"https://${DOMAIN}/latest/AFA.exe\", \"https://${DOMAIN}/latest/sha256.txt\", ${BASE_PATHS}]"
           else
-            PATHS="[\"https://${DOMAIN}/stable/version.json\", \"https://${DOMAIN}/beta/version.json\"]"
+            PATHS="[${BASE_PATHS}]"
           fi
           tccli cdn PurgePathCache --Paths "$PATHS" --FlushType flush
           if [ "${{ steps.channel.outputs.name }}" = "stable" ]; then
