@@ -2339,6 +2339,10 @@ class GuiManager {
         }
     }
 
+    static _TabTextWithStatus(label, status) {
+        return StrReplace(label, " ", Chr(0xA0)) Chr(0xA0) status
+    }
+
     ; 更新顶部标签栏样式/勾叉/指示线（与页面控件刷新解耦）
     static _UpdateTopTabBar(tabName) {
         isStrongHoldTab := tabName = "strongHoldProtocol"
@@ -2354,13 +2358,13 @@ class GuiManager {
         this._SetTabFontOnce("specialOps", tabName = "specialOps" ? "cAccent" : "cText")
 
         if isPlanActive {
-            keybindText := I18n.T("常规作战") " ✗"
-            quickText := I18n.T("快捷操作") " ✗"
-            strongHoldText := I18n.T("卫戍协议") " ✓"
+            keybindText := this._TabTextWithStatus(I18n.T("常规作战"), "✗")
+            quickText := this._TabTextWithStatus(I18n.T("快捷操作"), "✗")
+            strongHoldText := this._TabTextWithStatus(I18n.T("卫戍协议"), "✓")
         } else {
-            keybindText := showModeStatus ? I18n.T("常规作战") " ✓" : I18n.T("常规作战")
-            quickText := showModeStatus ? I18n.T("快捷操作") " ✓" : I18n.T("快捷操作")
-            strongHoldText := showModeStatus ? I18n.T("卫戍协议") " ✗" : I18n.T("卫戍协议")
+            keybindText := showModeStatus ? this._TabTextWithStatus(I18n.T("常规作战"), "✓") : I18n.T("常规作战")
+            quickText := showModeStatus ? this._TabTextWithStatus(I18n.T("快捷操作"), "✓") : I18n.T("快捷操作")
+            strongHoldText := showModeStatus ? this._TabTextWithStatus(I18n.T("卫戍协议"), "✗") : I18n.T("卫戍协议")
         }
         if (this.TxtKeybind.Text != keybindText)
             this.TxtKeybind.Text := keybindText
