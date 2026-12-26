@@ -31,12 +31,12 @@ class Theme {
         "Accent", "1994D2", "Link", "0645AD", "Heading", "333333", "Muted", "A0A0A0",
         "Hint", "9C9C9C", "Secondary", "6B6B6B", "Caption", "8A8A8A", "Grip", "A8ADB5",
         "Border", "D0D0D0", "Row", "F5F7FA", "Selected", "EAF2FB",
-        "Error", "D93025", "Unsaved", "FF0000", "Button", "F0F0F0", "Hover", "E5F1FB")
+        "Error", "D93025", "Unsaved", "FF0000", "Success", "1A7F37", "Button", "F0F0F0", "Hover", "E5F1FB")
     static Dark := Map("Window", "202020", "Field", "2B2B2B", "Text", "E6E6E6",
         "Accent", "4DB6EA", "Link", "6CBFFF", "Heading", "E6E6E6", "Muted", "999999",
         "Hint", "B0B0B0", "Secondary", "B0B0B0", "Caption", "B0B0B0", "Grip", "999999",
         "Border", "555555", "Row", "2B2B2B", "Selected", "26485E",
-        "Error", "FF6B6B", "Unsaved", "FF6B6B", "Button", "333333", "Hover", "414141")
+        "Error", "FF6B6B", "Unsaved", "FF6B6B", "Success", "3FB950", "Button", "333333", "Hover", "414141")
 
     ; 规范化规则唯一实现在 Constants.NormalizeThemeMode；此处仅保留对外薄封装
     static Normalize(mode) => Constants.NormalizeThemeMode(mode)
@@ -159,7 +159,7 @@ class Theme {
                 case "Button", "Hover": index := 15
                 case "Border", "Grip": index := 18
                 case "Selected": index := 13
-                case "Accent", "Link", "Error", "Unsaved": index := 26
+                case "Accent", "Link", "Error", "Unsaved", "Success": index := 26
                 case "Muted", "Hint", "Caption", "Secondary": index := 17
             }
             return this._RgbHex(DllCall("user32\GetSysColor", "Int", index, "UInt"))
@@ -331,7 +331,7 @@ class Theme {
     }
 
     static _FontOptions(options, &role) {
-        if RegExMatch(options, "i)(?<!\S)c(Default|Text|Accent|Link|Heading|Muted|Hint|Secondary|Caption|Grip|Error|Unsaved)(?=\s|$)", &m) {
+        if RegExMatch(options, "i)(?<!\S)c(Default|Text|Accent|Link|Heading|Muted|Hint|Secondary|Caption|Grip|Error|Unsaved|Success)(?=\s|$)", &m) {
             role := m[1] = "Default" ? "Text" : m[1]
             options := StrReplace(options, m[0], "c" this.Color(role))
         }

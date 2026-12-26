@@ -38,7 +38,7 @@
 
 `GuiManager` 持有窗口会话的 `_Draft`（`SettingsDraft`）和 `IsModified` 标志，不维护独立的初始值副本。窗口创建或从关闭态再次打开时由 `SettingsService.CreateDraft()` 从最新**已提交配置**派生草稿，`_CreateControls`、`_Update*FromDraft`、`_RefreshCustomHotkeyRows`、`_RefreshServerPathsText` 与冲突标红都只读这份草稿；`Hide()` 清空 `_Draft`，下次 `Show()` 重新派生。普通控件 `TrackChange(key)` 将帧率/主题/语言等显示值转换为配置值后写入草稿的 `SetImportant`/`SetCustom`，热键与 SwitchHotkey 由 `KeyBinder.EndChange` 直接写草稿，自定义按键增删改与 `CustomKeyEditor` 也只写草稿。每次写入后调用 `_ReevaluateModifiedState()`，用 `SettingsDraft.HasUnsavedChanges(SettingsService.GetCommitted())` 比较全部热键、重要设置、自定义设置与自定义按键（忽略自定义按键的 `Index`），再决定 `IsModified`、按钮与提示状态。
 
-保存/应用按钮直接把当前草稿引用传给 `SettingsService.Save(draft)`/`Apply(draft)`（服务在 Critical 临界区内克隆候选并捕获基线版本）并消费结构化结果；返回 `confirmation_required` 时 `_SubmitSettings` 先显示 `notices`，用 `MessageBox.Confirm` 收集确认，再由 `SettingsService.ResumeSubmission()` 继续同一次提交。成功后 `GuiManager` 先显示结果中的前置 `notices`，再从当前已提交快照重建 `_Draft`（`SettingsService.CreateDraft()`）并刷新控件，按草稿与已提交快照的真实差异重算脏状态，规范化后的值自然成为新基线；随后保存隐藏窗口、应用保留窗口，最后显示 `completionNotice`。`status` 为 `committed` 或 `committed_with_failures` 都按已提交处理；后者 `completionNotice` 是“设置已保存/应用，但部分功能未生效”的警告，仍回显新快照并保持保存隐藏/应用保留窗口，但不再显示普通成功提示；`_ApplyCommittedSettings()` 抛出异常时界面把 `settings_window` 失败域并入结果。失败（未提交）时窗口继续保留原草稿与主题预览。**语言切换会重建窗口**：界面在提交前记录 `I18n.GetCurrent()`，提交成功后按当前语言是否变化显式进入 `_ApplyCommittedSettings` 的 `_LanguageChanged` 分支，不只在 `LocaleChanged` 事件回调里置标志；重建后的 `Init()` 从已提交快照建立草稿，`_ReevaluateModifiedState()` 重新确认无差异，因此不会残留脏标志；应用成功切语言重建后由 `Show()` 保持窗口可见。取消由 `_CancelSettings` 直接调用协调边界，按结果重建视图、重算并隐藏；再次打开总是从最新已提交配置派生。
+保存/应用按钮直接把当前草稿引用传给 `SettingsService.Save(draft)`/`Apply(draft)`（服务在 Critical 临界区内克隆候选并捕获基线版本）并消费结构化结果；返回 `confirmation_required` 时 `_SubmitSettings` 先显示 `notices`，用 `MessageBox.Confirm` 收集确认，再由 `SettingsService.ResumeSubmission()` 继续同一次提交。成功后 `GuiManager` 先显示结果中的前置 `notices`，再从当前已提交快照重建 `_Draft`（`SettingsService.CreateDraft()`）并刷新控件，按草稿与已提交快照的真实差异重算脏状态，规范化后的值自然成为新基线；随后保存隐藏窗口、应用保留窗口。保存成功及失败/警告的 `completionNotice` 仍用消息框显示；应用成功不弹窗，而由界面在底部按键冲突提示位置显示绿色“设置已应用”（有未保存修改、冲突或关闭窗口即让位/清除）。`status` 为 `committed` 或 `committed_with_failures` 都按已提交处理；后者 `completionNotice` 是“设置已保存/应用，但部分功能未生效”的警告，仍回显新快照并保持保存隐藏/应用保留窗口，但不再显示普通成功提示；`_ApplyCommittedSettings()` 抛出异常时界面把 `settings_window` 失败域并入结果。失败（未提交）时窗口继续保留原草稿与主题预览。**语言切换会重建窗口**：界面在提交前记录 `I18n.GetCurrent()`，提交成功后按当前语言是否变化显式进入 `_ApplyCommittedSettings` 的 `_LanguageChanged` 分支，不只在 `LocaleChanged` 事件回调里置标志；重建后的 `Init()` 从已提交快照建立草稿，`_ReevaluateModifiedState()` 重新确认无差异，因此不会残留脏标志；应用成功切语言重建后由 `Show()` 保持窗口可见。取消由 `_CancelSettings` 直接调用协调边界，按结果重建视图、重算并隐藏；再次打开总是从最新已提交配置派生。
 
 **重建期间到达的监控事件不得写旧控件**：`Rebuild()` 在销毁旧主窗口**之前**必须把 `ServerPathsText`/`RunningClientsText` 等单控件引用置空。`GameMonitor` 的 `ForegroundClientChanged`/`GameClientsChanged` 可能在 `Init()` 完成前插进来，此时字段仍指向已销毁的控件，写入会抛 `The control is destroyed.`（日志表现为 `[EventBus] 事件回调异常`）。置空后刷新函数按空值跳过；新建控件本就会按当前数据重新生成文本，不会丢内容。
 
@@ -46,7 +46,7 @@
 
 ## GUI 脏值对比
 
-`UpdateSaveButtonState()` 根据 `IsModified` 和 `HasHotkeyConflicts` 决定保存/应用按钮状态。`RefreshHotkeyConflicts()` 调用 `HotkeyConflictValidator` 进行增量字体标红（仅更新冲突状态变化的控件，使用 `_PrevConflictedControls` 做 diff）。
+`UpdateSaveButtonState()` 根据 `IsModified` 和 `HasHotkeyConflicts` 决定保存/应用按钮状态。底部提示文本（`HintUnsaved`）按冲突（红色“存在按键冲突”）> 未保存（红色“修改尚未保存或应用”）> 已应用（绿色“设置已应用”）的优先级显示；应用成功标记在进入未保存状态、关闭/隐藏窗口或再次打开窗口时清除（`Hide()` 与 `Show()` 都重置），避免与后续修改混淆。`Show()` 在 `MainGui.Show()` **之前**先重算脏状态与冲突提示，`Hide()` 在隐藏窗口前立即清除提示文本与可见性并强制重绘（`RedrawWindow`，避免重开首帧残留上次的提示文字）。`RefreshHotkeyConflicts()` 调用 `HotkeyConflictValidator` 进行增量字体标红（仅更新冲突状态变化的控件，使用 `_PrevConflictedControls` 做 diff）。
 
 `SwitchTab()` 只从草稿刷新控件，保留草稿修改及主题预览；显式取消/关闭时 `_CancelSettings` 直接调用 `SettingsService.Cancel()`，由该方法调用 `Theme.Confirm()` 清除预览并返回结果，窗口用已提交配置刷新控件视图后隐藏并丢弃草稿，不重载配置文件、不刷新运行态。`Hide()` 同时关闭 `CustomKeyEditor`，让它缓冲的编辑无法在窗口隐藏后写入新草稿。`_OnResetHotkeysClick` 先由界面弹确认，再调用 `SettingsService.ResetDraftHotkeys(this.GetDraft())` 只把当前草稿中的非自定义热键与 `SwitchHotkey` 恢复默认值；其他草稿改动保留，控件从草稿回显并刷新冲突标红，再重新评估真实差异；不写盘、不改变已提交配置或运行态。
 
@@ -72,7 +72,7 @@
 
 `base/theme.ahk` 的 `Theme` 类是配色与窗口资源的唯一 owner：
 
-- `Init()` 只初始化主题状态与消息回调，不读取配置；初始 `SavedMode` 由 `SettingsService.Initialize()` 在已提交快照建立后经 `Theme.Confirm()` 注入。`Color(role)` 返回语义色（如 `cError`/`cText`）。
+- `Init()` 只初始化主题状态与消息回调，不读取配置；初始 `SavedMode` 由 `SettingsService.Initialize()` 在已提交快照建立后经 `Theme.Confirm()` 注入。`Color(role)` 返回语义色（如 `cError`/`cSuccess`/`cText`）。
 - `Resolve(saved, preview, appsUseLightTheme, highContrast)` 决定实际模式（预览优先于已保存、高对比度优先）；`Normalize()` 是 `Constants.NormalizeThemeMode` 的薄封装。
 - 控件经 `Theme.Add(gui, kind, options)` / `Theme.SetFont` 登记；窗口经 `Theme.Attach(gui)` 登记、`Theme.Destroy(gui)` 注销。
 - `Preview(mode)` 只更新显示，`Confirm(mode)` 同步已保存模式。

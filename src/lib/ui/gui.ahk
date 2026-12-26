@@ -27,6 +27,8 @@ class GuiManager {
     static IsModified := false
     static HasHotkeyConflicts := false
     static _PrevConflictedControls := Map()  ; 上次冲突控件集合，用于增量字体更新
+    static _AppliedHintVisible := false
+    static _HintRole := "Unsaved"
     static _OverlayZWarned := false  ; 双缓冲叠层调整失败仅告警一次
     static _Draft := ""            ; 设置窗口会话持有的独立设置草稿
     static _HoverOperateWarned := false  ; 本次运行是否已确认过失焦悬停热键风险
@@ -1020,7 +1022,7 @@ class GuiManager {
         this.BtnCancel.OnEvent("Click", (*) => this._CancelSettings())
         StatusBarHints.Register(this.BtnCancel, "放弃本次未保存的修改并关闭窗口")
         ; 底部提示宽度按当前语言最长文案动态计算，且避免与左侧"重置按键"按钮重叠
-        hintUnsavedW := Max(Metrics.TextWidth(I18n.T("存在按键冲突")), Metrics.TextWidth(I18n.T("修改尚未保存或应用")), Metrics.TextWidth(I18n.T("修改尚未保存或应用！"))) + 10
+        hintUnsavedW := Max(Metrics.TextWidth(I18n.T("存在按键冲突")), Metrics.TextWidth(I18n.T("修改尚未保存或应用")), Metrics.TextWidth(I18n.T("修改尚未保存或应用！")), Metrics.TextWidth(I18n.T("设置已应用"))) + 10
         this.HintUnsaved := Theme.Add(this.MainGui, "Text", "x" (BtnX_Save - hintUnsavedW - 10) " yp+8 w" hintUnsavedW " h24 Right cUnsaved Hidden",
         I18n.T("修改尚未保存或应用！"))
 
@@ -1350,6 +1352,8 @@ class GuiManager {
             }
             if IsObject(result.completionNotice)
                 this._ShowSettingsNotices([result.completionNotice])
+            if (isApply && result.status = SettingsService.STATUS_COMMITTED)
+                this._ShowAppliedHint()
         }
         return result
     }
@@ -1602,15 +1606,16 @@ class GuiManager {
 
     ; 从托盘再次打开正在编辑的窗口时，保留主题预览与现有脏状态
     static Show() {
+        this._AppliedHintVisible := false
         if !IsObject(this._Draft) {
             this._Draft := SettingsService.CreateDraft()
             this._LoadDraftIntoControls()
         }
         Theme.Refresh()
-        this.MainGui.Show()
-        StatusBarHints.ShowGreetingOnce()  ; 首次打开窗口显示时段问候语（进程内仅一次）
         this._ReevaluateModifiedState()
         this.RefreshHotkeyConflicts()
+        this.MainGui.Show()
+        StatusBarHints.ShowGreetingOnce()  ; 首次打开窗口显示时段问候语（进程内仅一次）
         this.BtnSave.Focus()
         if (IsSet(WatchActiveWindow)) {
             SetTimer WatchActiveWindow, 50
@@ -1621,6 +1626,13 @@ class GuiManager {
     static Hide() {
         CustomKeyEditor.Close()
         EventBus.Publish("GuiHideStopHook")
+        this._AppliedHintVisible := false
+        try {
+            this.HintUnsaved.Visible := false
+            this.HintUnsaved.Text := ""
+        }
+        if this.MainGui != ""
+            DllCall("user32\RedrawWindow", "Ptr", this.MainGui.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0185)  ; INVALIDATE|ERASE|ALLCHILDREN|UPDATENOW
         this.MainGui.Hide()
         this._Draft := ""
         if (IsSet(WatchActiveWindow)) {
@@ -1678,6 +1690,7 @@ class GuiManager {
 
     ; 将修改状态改为已修改
     static SetIsModifiedTrue() {
+        this._AppliedHintVisible := false
         this.IsModified := true
         this.UpdateSaveButtonState()
     }
@@ -1704,13 +1717,35 @@ class GuiManager {
 
         try {
             if this.HasHotkeyConflicts {
-                this.HintUnsaved.Text := I18n.T("存在按键冲突")
+                this._SetHint(I18n.T("存在按键冲突"), "Unsaved")
+                this.HintUnsaved.Visible := true
+            } else if this.IsModified {
+                this._SetHint(I18n.T("修改尚未保存或应用"), "Unsaved")
+                this.HintUnsaved.Visible := true
+            } else if this._AppliedHintVisible {
+                this._SetHint(I18n.T("设置已应用"), "Success")
                 this.HintUnsaved.Visible := true
             } else {
-                this.HintUnsaved.Text := I18n.T("修改尚未保存或应用")
-                this.HintUnsaved.Visible := this.IsModified
+                this._SetHint(I18n.T("修改尚未保存或应用"), "Unsaved")
+                this.HintUnsaved.Visible := false
             }
         }
+    }
+
+    ; 更新底部提示文本与语义色（仅在内容或颜色变化时写入）
+    static _SetHint(text, role) {
+        if (this.HintUnsaved.Text != text)
+            this.HintUnsaved.Text := text
+        if (this._HintRole != role) {
+            Theme.SetFont(this.HintUnsaved, "c" role)
+            this._HintRole := role
+        }
+    }
+
+    ; 应用成功后在提示区显示绿色确认
+    static _ShowAppliedHint() {
+        this._AppliedHintVisible := true
+        this.UpdateSaveButtonState()
     }
 
     ; 重新计算冲突并增量标红冲突输入框，避免全量控件闪烁。
@@ -2557,6 +2592,8 @@ class GuiManager {
             }
         }
         this._PrevConflictedControls := Map()
+        this._AppliedHintVisible := false
+        this._HintRole := "Unsaved"
         this.TabFontState := Map()
         this.FrameSkipLabels := Map()
         this.AppliedTabSettings := {Order: [], Visibility: Map()}
