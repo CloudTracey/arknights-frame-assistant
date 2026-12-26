@@ -199,10 +199,10 @@ class ServerProfile {
 
     ; 按已知目录特征扫描常见位置
     ; 返回 serverId → exePath（Map）
-    static FindInstalledPaths() {
+    static FindInstalledPaths(settings) {
         result := Map()
         for serverId in this.Ids() {
-            path := this._FindServerPath(serverId)
+            path := this._FindServerPath(serverId, settings)
             if (path != "")
                 result[serverId] := path
         }
@@ -210,7 +210,7 @@ class ServerProfile {
     }
 
     ; 在固定磁盘常见父目录中查找指定区服的 exe
-    static _FindServerPath(serverId) {
+    static _FindServerPath(serverId, settings) {
         profile := this.Get(serverId)
         if (profile = "")
             return ""
@@ -218,11 +218,11 @@ class ServerProfile {
         if (dirName = "")
             return ""
 
-        configured := Config.GetImportant("GamePath" serverId)
+        configured := settings.GetImportant("GamePath" serverId)
         if (configured != "" && FileExist(configured))
             return configured
 
-        legacy := Config.GetImportant("GamePath")
+        legacy := settings.GetImportant("GamePath")
         if (legacy != "" && FileExist(legacy)) {
             legacyInfo := this.FromExePath(legacy)
             if (legacyInfo.serverId = serverId)

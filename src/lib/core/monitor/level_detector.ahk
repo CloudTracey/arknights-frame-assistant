@@ -58,31 +58,12 @@ class LevelDetector {
 
     ; 守卫开关同步（设置保存/应用/取消/重置后调用）
     static SyncGuardSetting() {
-        if (Config.ReadImportantFromIni("InLevelGuard") != "1") {
+        if (SettingsService.GetCommitted().GetImportant("InLevelGuard") != "1") {
             this.SetGuardEnabled(false)
             this._SetInLevel(true)
             return
         }
         this.SetGuardEnabled(true)
-    }
-
-    ; 启动投票定时器
-    static Init() {
-        EventBus.Subscribe("SettingsChanged", (data) => this._HandleSettingsChanged(data))
-        EventBus.Subscribe("SettingsSaved", (*) => this.SyncGuardSetting())
-        EventBus.Subscribe("SettingsApplied", (*) => this.SyncGuardSetting())
-        EventBus.Subscribe("SettingsReset", (*) => this.SyncGuardSetting())
-        if (Config.ReadImportantFromIni("InLevelGuard") != "1") {
-            this._SetInLevel(true)
-            return
-        }
-        this.SetGuardEnabled(true)
-    }
-
-    ; 处理单键设置变更
-    static _HandleSettingsChanged(data) {
-        if (data.key = "InLevelGuard")
-            this.SyncGuardSetting()
     }
 
     ; 轮询投票

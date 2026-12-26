@@ -103,14 +103,12 @@ class GameAutoStartManager {
         return this.Disable()
     }
 
-    ; 获取当前内存配置的全部游戏路径
-    static GetConfiguredGamePaths() {
-        return this._CollectConfiguredGamePaths(false)
-    }
-
-    ; 读取已持久化的全部游戏路径
-    static GetConfiguredGamePathsFromIni() {
-        return this._CollectConfiguredGamePaths(true)
+    ; 获取指定设置快照中的全部游戏路径
+    static GetConfiguredGamePaths(settings) {
+        candidates := []
+        for entry in ServerProfile.AllGamePathEntries()
+            candidates.Push(settings.GetImportant(entry.key))
+        return this.NormalizeConfiguredGamePaths(candidates)
     }
 
     ; 规范化游戏路径
@@ -120,12 +118,10 @@ class GameAutoStartManager {
         return this._GetLongPath(this._NormalizePath(gamePath))
     }
 
-    static _CollectConfiguredGamePaths(fromIni) {
+    ; 规范化并按大小写不敏感去重候选游戏路径
+    static NormalizeConfiguredGamePaths(candidates) {
         result := []
         seen := Map()
-        candidates := [this._ReadConfiguredPath("GamePath", fromIni)]
-        for serverId in ServerProfile.Ids()
-            candidates.Push(this._ReadConfiguredPath("GamePath" serverId, fromIni))
         for path in candidates {
             if (path = "")
                 continue
@@ -136,10 +132,6 @@ class GameAutoStartManager {
             }
         }
         return result
-    }
-
-    static _ReadConfiguredPath(key, fromIni) {
-        return fromIni ? Config.ReadImportantFromIni(key) : Config.GetImportant(key)
     }
 
     static _AsPathArray(gamePath) {
@@ -202,7 +194,8 @@ class GameAutoStartManager {
 
     ; 启动时校准审核和计划任务
     static Reconcile() {
-        enabled := (Config.GetImportant("AutoStartWithGame") = "1")
+        committed := SettingsService.GetCommitted()
+        enabled := (committed.GetImportant("AutoStartWithGame") = "1")
         if (AppContext.GetStartedByGameAutoStart()) {
             if (enabled) {
                 Logger.Info("GameAutoStart", "触发启动已跳过审核与计划任务校准")
@@ -213,7 +206,7 @@ class GameAutoStartManager {
             return result
         }
         if (enabled)
-            return this.Enable(this.GetConfiguredGamePaths())
+            return this.Enable(this.GetConfiguredGamePaths(committed))
         return this.Disable()
     }
 

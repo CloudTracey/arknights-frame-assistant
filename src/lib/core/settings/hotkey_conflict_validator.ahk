@@ -1,6 +1,17 @@
 ; == 热键冲突验证器 ==
 
 class HotkeyConflictValidator {
+    ; 读取设置草稿并补齐自定义按键的行号后执行校验
+    static FindAllInDraft(draft) {
+        customHotkeys := []
+        for index, entry in draft.GetCustomHotkeys() {
+            projected := entry.Clone()
+            projected.Index := index
+            customHotkeys.Push(projected)
+        }
+        return this.FindAll(draft.GetHotkeys(), draft.GetCustomSettings(), customHotkeys)
+    }
+
     ; 检查按键设置并返回全部冲突
     ; 返回 {HasConflicts, Items, ByControl}
     static FindAll(hotkeys, customSettings, customHotkeys := "") {
@@ -112,16 +123,15 @@ class HotkeyConflictValidator {
     }
 
     ; 设置界面显示名称（错误提示用）
-    static GetDisplayName(controlName) {
+    static GetDisplayName(controlName, customHotkeys) {
         if Constants.KeyNames.Has(controlName)
             return I18n.T(Constants.KeyNames[controlName])
         if Constants.CustomNames.Has(controlName)
             return I18n.T(Constants.CustomNames[controlName])
         if RegExMatch(controlName, "^CustomHotkey(\d+)Key$", &m) {
             index := Integer(m[1])
-            entries := Config.AllCustomHotkeys
-            if index >= 1 && index <= entries.Length {
-                name := Trim(entries[index].Name)
+            if IsObject(customHotkeys) && index >= 1 && index <= customHotkeys.Length {
+                name := Trim(customHotkeys[index].Name)
                 if name != ""
                     return name
             }

@@ -3,34 +3,29 @@
 class ChangelogChecker {
     static ChangelogFile := ""
 
-    ; 订阅展示请求（由 bootstrap 调用，避免顶层副作用）
+    ; 订阅启动时的公告展示请求；同时初始化缓存文件路径
     static Init() {
+        this.ChangelogFile := A_AppData "\ArknightsFrameAssistant\PC\changelog.json"
         EventBus.Subscribe("ChangelogShowRequested", (*) => this.CheckAndShow())
     }
 
+    ; 启动时只展示已缓存且覆盖当前版本的公告，不发起日志请求
     static CheckAndShow() {
-        configDir := A_AppData "\ArknightsFrameAssistant\PC"
-        this.ChangelogFile := configDir "\changelog.json"
-
         currentVersion := Version.Get()
-        dismissedVersion := Config.GetImportant("DismissedChangelogVersion")
+        dismissedVersion := SettingsService.GetCommitted().GetImportant("DismissedChangelogVersion")
 
         if (dismissedVersion = currentVersion) {
             Logger.Info("Changelog", "已忽略当前版本 " currentVersion " 的公告，跳过")
             return
         }
 
-        if (!FileExist(this.ChangelogFile)) {
-            ; 首次启动 / 从旧版本升级：changelog.json 不存在，自动获取
-            Logger.Info("Changelog", "changelog.json 不存在，自动获取公告缓存")
-            ReleaseRepository.FetchChangelogCache()
+        releases := this._LoadCachedReleases()
+        if (!this._HasVersion(releases, currentVersion)) {
+            Logger.Info("Changelog", "公告缓存不存在或未覆盖当前版本 " currentVersion "，跳过启动公告")
+            return
         }
 
-        if (!FileExist(this.ChangelogFile))
-            return
-
-        ; 从 changelog.json 读取所有版本 body 并拼接
-        body := this._ReadAndBuildBody()
+        body := this._BuildBody(releases)
         if (body = "")
             return
 
@@ -38,69 +33,163 @@ class ChangelogChecker {
         EventBus.Publish("ChangelogAvailable", {version: currentVersion, body: body})
     }
 
-    ; 内部：读取 changelog.json，按版本降序拼接所有 body
-    static _ReadAndBuildBody() {
-        try {
-            content := FileRead(this.ChangelogFile, "UTF-8")
-
-            ; 解析 JSON 数组中的 versions
-            bodies := []
-            pos := 1
-            Loop {
-                ; 找到下一个 tag_name
-                pos := RegExMatch(content, '"tag_name"\s*:\s*"([^"]*)"', &tagMatch, pos)
-                if (pos = 0)
-                    break
-
-                tagName := tagMatch[1]
-                bodyStart := pos + StrLen(tagMatch[0])
-
-                ; 在 tag_name 之后找到 body（长 body 用线性扫描提取，避免 PCRE match limit）
-                q := Chr(34)
-                bodyHeadPattern := q "body" q "\s*:\s*" q
-                if (RegExMatch(content, bodyHeadPattern, &bodyHeadMatch, bodyStart)) {
-                    bodyStartQuote := bodyHeadMatch.Pos[0] + StrLen(bodyHeadMatch[0]) - 1
-                    ; 提取日期
-                    date := ""
-                    datePattern := q "date" q "\s*:\s*" q "([^" q "]*)" q
-                    if (RegExMatch(content, datePattern, &dateMatch, bodyStart))
-                        date := dateMatch[1]
-
-                    bodies.Push({tag_name: tagName, body: VersionUtils.ExtractJsonStringValue(content, bodyStartQuote), date: date})
-                }
-
-                pos := bodyStart
-            }
-
-            if (bodies.Length = 0)
-                return ""
-
-            ; 降序排列
-            Loop bodies.Length - 1 {
-                Loop bodies.Length - A_Index {
-                    if (VersionUtils.CompareVersions(bodies[A_Index].tag_name, bodies[A_Index + 1].tag_name) < 0) {
-                        temp := bodies[A_Index]
-                        bodies[A_Index] := bodies[A_Index + 1]
-                        bodies[A_Index + 1] := temp
-                    }
-                }
-            }
-
-            ; 拼接 body，反转义 JSON 转义
-            result := ""
-            for i, entry in bodies {
-                unescapedBody := VersionUtils.UnescapeJsonString(entry.body)
-                ; 先按当前语言裁剪，再做日期标题替换
-                localizedBody := ChangelogFormat.LocalizeBody(unescapedBody)
-                dateHeaderPattern := "m)^## (\d{4}-\d{2}-\d{2})"
-                cleanBody := RegExReplace(localizedBody, dateHeaderPattern, "## " entry.tag_name " ($1)")
-                if (i > 1)
-                    result .= "`r`n`r`n---`r`n`r`n"
-                result .= cleanBody
-            }
-            return result
-        } catch {
+    ; 更新弹窗按需日志：只返回高于本地版本的更新内容
+    static GetUpdateChangelogBody(localVersion, remoteVersion, source, committed, prefetchedReleases := "") {
+        releases := this._GetReleasesForVersion(remoteVersion, source, committed, prefetchedReleases)
+        if (releases.Length = 0)
+            return ""
+        if (!this._HasVersion(releases, remoteVersion)) {
+            Logger.Warn("Changelog", "更新日志未覆盖远程版本 " remoteVersion "，本次不展示")
             return ""
         }
+        return this._BuildBody(releases, localVersion)
+    }
+
+    ; 关于页“更新公告”：缓存已覆盖当前版本则复用，否则按首选源按需获取
+    static GetCurrentVersionBody() {
+        currentVersion := Version.Get()
+        releases := this._LoadCachedReleases()
+        if (this._HasVersion(releases, currentVersion))
+            return this._BuildBody(releases)
+
+        fetched := this._GetReleasesForVersion(currentVersion, "", SettingsService.GetCommitted())
+        if (fetched.Length > 0)
+            return this._BuildBody(fetched)
+
+        return this._BuildBody(releases)
+    }
+
+    ; 供网络层保存已获取到的发布内容（仅保留公告渲染字段）
+    static SaveCachedReleases(releases) {
+        if (StrLen(this.ChangelogFile) = 0)
+            return
+        try {
+            SplitPath(this.ChangelogFile, , &cacheDir)
+            if (!DirExist(cacheDir))
+                DirCreate(cacheDir)
+
+            json := '{"versions":['
+            firstAdded := false
+            for release in releases {
+                if (!release.HasProp("tag_name") || StrLen(release.tag_name) = 0)
+                    continue
+                body := release.HasProp("body") ? release.body : ""
+                date := release.HasProp("date") ? release.date : ""
+                if (firstAdded)
+                    json .= ","
+                json .= '{"tag_name":"' VersionUtils.EscapeJsonString(release.tag_name)
+                    . '","date":"' VersionUtils.EscapeJsonString(date)
+                    . '","body":"' VersionUtils.EscapeJsonString(body) '"}'
+                firstAdded := true
+            }
+            json .= ']}'
+
+            if (FileExist(this.ChangelogFile))
+                FileDelete(this.ChangelogFile)
+            FileAppend(json, this.ChangelogFile, "UTF-8")
+        } catch as err {
+            Logger.Warn("Changelog", "保存更新公告缓存失败：" err.Message)
+        }
+    }
+
+    ; 内部：缓存已覆盖目标版本就直接返回，否则按来源顺序按需获取
+    static _GetReleasesForVersion(targetVersion, preferredSource, committed, prefetchedReleases := "") {
+        releases := this._LoadCachedReleases()
+        if (this._HasVersion(releases, targetVersion))
+            return releases
+
+        if (IsObject(prefetchedReleases) && prefetchedReleases.Length > 0 && this._HasVersion(prefetchedReleases, targetVersion)) {
+            Logger.Info("Changelog", "复用本次检查已获取的日志，版本 " targetVersion)
+            this.SaveCachedReleases(prefetchedReleases)
+            return prefetchedReleases
+        }
+
+        Logger.Info("Changelog", "日志缓存未覆盖版本 " targetVersion "，按需获取")
+        return this._FetchAndStore(targetVersion, preferredSource, committed)
+    }
+
+    ; 内部：先尝试首选来源，失败或未覆盖目标版本时再尝试另一来源
+    static _FetchAndStore(targetVersion, preferredSource, committed) {
+        source := preferredSource
+        if (source != ReleaseRepository.SourceGithub && source != ReleaseRepository.SourceDomestic)
+            source := (committed.GetImportant("UpdateSource") == "2") ? ReleaseRepository.SourceGithub : ReleaseRepository.SourceDomestic
+
+        sources := [source]
+        sources.Push((source = ReleaseRepository.SourceGithub) ? ReleaseRepository.SourceDomestic : ReleaseRepository.SourceGithub)
+
+        fallbackReleases := []
+        for candidate in sources {
+            Logger.Info("Changelog", "按需获取更新日志，来源=" candidate)
+            fetched := ReleaseRepository.FetchChangelog(candidate, committed)
+            if (fetched.Length = 0) {
+                Logger.Warn("Changelog", "更新日志获取失败，来源=" candidate)
+                continue
+            }
+
+            this.SaveCachedReleases(fetched)
+            if (StrLen(targetVersion) = 0 || this._HasVersion(fetched, targetVersion))
+                return fetched
+            fallbackReleases := fetched
+        }
+        return fallbackReleases
+    }
+
+    ; 内部：读取 changelog.json
+    static _LoadCachedReleases() {
+        if (StrLen(this.ChangelogFile) = 0 || !FileExist(this.ChangelogFile))
+            return []
+        try {
+            return VersionUtils.ParseReleasesArray(FileRead(this.ChangelogFile, "UTF-8"))
+        } catch {
+            return []
+        }
+    }
+
+    ; 内部：缓存是否包含指定版本（空正文的版本也算已覆盖）
+    static _HasVersion(releases, version) {
+        if (StrLen(version) = 0)
+            return false
+        for release in releases {
+            if (release.HasProp("tag_name") && release.tag_name = version)
+                return true
+        }
+        return false
+    }
+
+    ; 内部：按版本降序拼接公告文本；localVersion 为空时展示全部历史
+    static _BuildBody(releases, localVersion := "") {
+        pending := []
+        for release in releases {
+            if (release.body = "")
+                continue
+            if (StrLen(localVersion) > 0 && VersionUtils.CompareVersions(localVersion, release.tag_name) >= 0)
+                continue
+            pending.Push(release)
+        }
+
+        if (pending.Length = 0)
+            return ""
+
+        ; 降序排列（最高版本在前）
+        Loop pending.Length - 1 {
+            Loop pending.Length - A_Index {
+                if (VersionUtils.CompareVersions(pending[A_Index].tag_name, pending[A_Index + 1].tag_name) < 0) {
+                    temp := pending[A_Index]
+                    pending[A_Index] := pending[A_Index + 1]
+                    pending[A_Index + 1] := temp
+                }
+            }
+        }
+
+        result := ""
+        for i, entry in pending {
+            localizedBody := ChangelogFormat.LocalizeBody(entry.body)
+            dateHeaderPattern := "m)^## (\d{4}-\d{2}-\d{2})"
+            cleanBody := RegExReplace(localizedBody, dateHeaderPattern, "## " entry.tag_name " ($1)")
+            if (i > 1)
+                result .= "`r`n`r`n---`r`n`r`n"
+            result .= cleanBody
+        }
+        return result
     }
 }

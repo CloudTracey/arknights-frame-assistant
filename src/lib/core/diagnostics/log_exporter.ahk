@@ -34,6 +34,7 @@ class LogExporter {
         result := {success: false, cancelled: false, path: targetPath, message: ""}
 
         try {
+            committed := SettingsService.GetCommitted()
             DirCreate(staging "\logs")
             logFiles := Logger.GetLogFiles()
             retention := Logger.GetRetentionSummary(logFiles)
@@ -48,8 +49,8 @@ class LogExporter {
                 }
             }
 
-            FileAppend(this._BuildDiagnostics(retention), staging "\diagnostics.txt", "UTF-8-RAW")
-            FileAppend(this._BuildSanitizedSettings(), staging "\settings-sanitized.ini", "UTF-8-RAW")
+            FileAppend(this._BuildDiagnostics(retention, committed), staging "\diagnostics.txt", "UTF-8-RAW")
+            FileAppend(this._BuildSanitizedSettings(committed), staging "\settings-sanitized.ini", "UTF-8-RAW")
 
             psStage := this._PowerShellQuote(staging)
             psZip := this._PowerShellQuote(tempZip)
@@ -97,8 +98,8 @@ class LogExporter {
         }
     }
 
-    static _BuildDiagnostics(retention := "") {
-        gamePath := Config.GetImportant("GamePath")
+    static _BuildDiagnostics(retention, committed) {
+        gamePath := committed.GetImportant("GamePath")
         lines := []
         lines.Push("AFA 诊断信息")
         lines.Push("Version=" Version.Get())
@@ -143,20 +144,20 @@ class LogExporter {
         return this._JoinLines(lines)
     }
 
-    static _BuildSanitizedSettings() {
-        gamePath := Config.GetImportant("GamePath")
+    static _BuildSanitizedSettings(committed) {
+        gamePath := committed.GetImportant("GamePath")
         lines := ["[Hotkeys]"]
-        for key, value in Config.AllHotkeys
+        for key, value in committed.GetHotkeys()
             lines.Push(key "=" value)
         lines.Push("")
         lines.Push("[Custom]")
-        for key, value in Config.AllCustom
+        for key, value in committed.GetCustomSettings()
             lines.Push(key "=" value)
         lines.Push("")
         lines.Push("[Main]")
         safeKeys := ["AutoExit", "AutoOpenSettings", "ExitOnWindowClose", "Frame", "Frame155", "AutoUpdate", "LastDismissedVersion", "LastLaunchedVersion", "UpdateChannel", "UpdateSource", "UseGitHubToken", "AutoRunGame", "AutoStartWithGame", "DismissedChangelogVersion", "DefaultStrongHoldProtocol", "AutoBeginPause", "AutoBeginSpeed", "DebugEnabled"]
         for key in safeKeys
-            lines.Push(key "=" Config.GetImportant(key))
+            lines.Push(key "=" committed.GetImportant(key))
         lines.Push("GamePath=" gamePath)
         lines.Push("GitHubToken=<redacted>")
         lines.Push("GitHubTokenProtected=<redacted>")

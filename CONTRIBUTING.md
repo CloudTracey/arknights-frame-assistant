@@ -58,7 +58,7 @@ PR表现为：
 
 ## 开发环境
 
-本项目使用 **AutoHotkey v2** 进行开发（当前推荐版本 v2.0.26）。
+本项目使用 **AutoHotkey v2** 进行开发（当前推荐版本 v2.0.35）。
 
 ### 环境要求
 
@@ -69,7 +69,6 @@ PR表现为：
 
 仓库内的 `docs/` 目录收录了开发所需的离线文档：
 
-- `docs/ahk_docs/`：AHK v2 官方文档（离线版）
 - `docs/win_docs/`：项目所需的 Windows API 文档（`.md` 格式）
 
 ### 项目结构
@@ -133,7 +132,9 @@ PR表现为：
 │   │   │   │   ├── hook_monitor.ahk # 键盘钩子存活检测
 │   │   │   │   └── level_detector.ahk # 关卡检测状态机
 │   │   │   ├── settings/         # 设置域
+│   │   │   │   ├── committed_settings.ahk # 已提交配置只读快照
 │   │   │   │   ├── hotkey_conflict_validator.ahk # 热键冲突校验
+│   │   │   │   ├── settings_draft.ahk # 设置草稿值集
 │   │   │   │   └── settings_service.ahk # 唯一配置写口
 │   │   │   └── updater/          # 自动更新模块
 │   │   │       ├── changelog_checker.ahk # 更新公告检查
@@ -151,20 +152,19 @@ PR表现为：
 │   │       ├── status_bar.ahk    # 底部模拟状态栏
 │   │       └── updater_ui.ahk    # 更新 UI（对话框）
 │   └── resources/                # 运行时资源
-│       └── images/               # 关卡检测/按钮模板图像（编译期嵌入，运行时提取）
+│       └── images/               # 图像资源（TakeOverButton_*.png 编译期嵌入，运行时提取）
 ├── .github/                      # GitHub 配置
 │   ├── CODEOWNERS                # 代码所有者
 │   ├── ISSUE_TEMPLATE/           # Issue 模板（Bug/功能/文档/提问）
 │   ├── PULL_REQUEST_TEMPLATE.md  # PR 模板
 │   ├── scripts/                  # Actions 辅助脚本（version.json 生成、版本号检查）
-│   └── workflows/                # Actions 工作流（架构检查、版本检查、发布同步）
+│   └── workflows/                # Actions 工作流（版本检查、发布同步）
 ├── .dsh/                         # DeepSeek Harness 项目配置（仅 skills 入版本库）
 │   └── skills/test-checklist/    # 生成手工测试清单的 skill
 ├── .vscode/                      # 编辑器配置
 │   └── settings.json             # 统一编码/行尾/缩进，避免 PR 噪音
 ├── docs/                         # 文档
-│   ├── ahk_docs/                 # AHK v2 官方文档（离线版）
-│   ├── design/                   # 架构与设计参考分册（改到对应模块时再读）
+│   ├── for_agents/               # Agent 参考资料分册（改到对应模块时再读）
 │   │   ├── README.md             # 分册索引
 │   │   ├── module_responsibilities.md # 启动流程与模块职责表
 │   │   ├── key_designs_hotkey.md # 热键/注入/透传/关卡检测/多区服
@@ -174,19 +174,16 @@ PR表现为：
 │   │   ├── input_stall_diagnosis.md # 输入卡顿与按键失效排查
 │   │   ├── ahk_v2_pitfalls.md    # AHK v2 语言/API 陷阱合集
 │   │   ├── i18n.md               # 国际化约定与五语言验证
-│   │   └── reference.md          # 事件/配置键/发布/静态检查速查
+│   │   └── reference.md          # 事件/配置键/发布速查
 │   ├── i18n/glossary.md          # 游戏术语官方译法
 │   └── win_docs/                 # Windows API 文档
-├── tools/                        # Python 静态门禁检查
-│   ├── event_contract_check.py   # 事件契约检查
-│   ├── i18n_check.py             # i18n 文案与资源检查
-│   └── layer_check.py            # 四层依赖与 include 顺序检查
 ├── test/                         # 手工测试清单
+│   ├── archive/                  # 已归档的历史测试清单（仅维护者手动移入）
 │   ├── template/test_template.md # 测试清单模板
-│   └── finished_test_*.md        # 已完成的测试清单
+│   ├── test_*.md                 # 进行中的测试清单
+│   └── finished_test_*.md        # 已完成、待维护者手动移入 archive 的清单
 ├── AGENTS.md                     # AI 编码助手指南（含铁律速查）
 ├── CONTRIBUTING.md               # 贡献指南
-├── KNOWN_VIOLATIONS              # layer_check 已知耦合基线
 ├── LICENSE                       # GNU GPL v3.0
 ├── README.md                     # 项目说明（另有 en/ja/ko/zh-Hant 版本）
 ├── logo.ico / logo.png           # 项目图标
@@ -363,13 +360,7 @@ git checkout -b feat/your-feature-name
 
 ## 测试流程
 
-运行时与 GUI 功能以**手工验证**为主。仓库包含 Python 静态门禁检查，可在项目根目录运行：
-
-```powershell
-python -X utf8 tools/layer_check.py --baseline KNOWN_VIOLATIONS
-python -X utf8 tools/event_contract_check.py
-python -X utf8 tools/i18n_check.py
-```
+运行时与 GUI 功能以**手工验证**为主。
 
 ### 测试清单创建
 
@@ -383,7 +374,9 @@ python -X utf8 tools/i18n_check.py
 
 ### 测试完成标记
 
-当测试完成后，将测试清单文件重命名为 `finished_test_[更改主题].md`（可参考 `test/` 目录下已有的 `finished_test_*.md` 文件）。
+当测试完成后，将测试清单文件重命名为 `finished_test_[更改主题].md`。**代理归档只做改名**：文件保留在 `test/`；**移入 `test/archive/` 是维护者的手动操作**，不要自行移动。
+
+> 代理归档 = 仅重命名。`test/archive/` 只由维护者手动整理，代理和贡献者不要移动清单文件。
 
 ## 社区行为准则
 

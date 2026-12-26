@@ -40,7 +40,8 @@ class VersionChecker {
     ; 初始化
     static Init() {
         configDir := A_AppData "\ArknightsFrameAssistant\PC"
-        ReleaseRepository.CacheFile := configDir "\version_cache.json"
+        ReleaseRepository.GithubLatestCacheFile := configDir "\version_cache.json"
+        ReleaseRepository.GithubReleasesCacheFile := configDir "\github_releases_cache.json"
     }
 
     ; 内部：输出调试日志
@@ -104,7 +105,7 @@ class VersionChecker {
 
     ; 内部：获取HTTP响应信息
     static _GetResponseInfo(http) {
-        info := {statusCode: 0, statusText: "", headers: "", body: ""}
+        info := {statusCode: 0, statusText: "", headers: "", body: "", etag: ""}
         try
             info.statusCode := http.Status
         catch
@@ -119,6 +120,10 @@ class VersionChecker {
             {}
         try
             info.body := http.ResponseText
+        catch
+            {}
+        try
+            info.etag := http.GetResponseHeader("ETag")
         catch
             {}
         return info
@@ -220,17 +225,19 @@ class VersionChecker {
 
     ; 检查更新（主入口）
     ; 返回: {status, localVersion, remoteVersion, downloadUrl, message}
-    static Check() {
+    static Check(committed := "") {
+        if !IsObject(committed)
+            committed := SettingsService.GetCommitted()
         localVersion := Version.Get()
 
         ; Token 验证（仅 GitHub 源需要，国内源不依赖 Token）
-        updateSource := Config.GetImportant("UpdateSource")
+        updateSource := committed.GetImportant("UpdateSource")
         if (updateSource == "2") {
-            useGitHubToken := Config.GetImportant("UseGitHubToken")
+            useGitHubToken := committed.GetImportant("UseGitHubToken")
             if (useGitHubToken == 1) {
-                gitHubToken := Config.GetImportant("GitHubToken")
+                gitHubToken := committed.GetImportant("GitHubToken")
                 if (gitHubToken != "") {
-                    if (!GitHubTokenService.TokenValidated) {
+                    if (!GitHubTokenService.IsValidated(gitHubToken)) {
                         tokenResult := GitHubTokenService.Validate(gitHubToken)
                         if (!tokenResult.valid) {
                             this._Log("Token验证失败，阻止更新检查")
@@ -241,16 +248,16 @@ class VersionChecker {
             }
         }
 
-        return this._TryCheckWithFallback(localVersion)
+        return this._TryCheckWithFallback(localVersion, committed)
     }
 
     ; 内部：对单个源执行带重试的检查
-    static _CheckSingleSource(checkFn, sourceName, localVersion) {
+    static _CheckSingleSource(checkFn, sourceName, localVersion, committed) {
         maxRetries := 3
         lastResult := ""
         Loop maxRetries {
             this._Log(sourceName " 第 " A_Index "/" maxRetries " 次尝试...")
-            result := checkFn(localVersion)
+            result := checkFn(localVersion, committed)
 
             if (result.status != "check_failed") {
                 return result
@@ -268,8 +275,8 @@ class VersionChecker {
     }
 
     ; 内部：尝试用首选源检查更新，每源重试 3 次，均失败后降级到备选源
-    static _TryCheckWithFallback(localVersion) {
-        updateSource := Config.GetImportant("UpdateSource")
+    static _TryCheckWithFallback(localVersion, committed) {
+        updateSource := committed.GetImportant("UpdateSource")
         isGitHubPreferred := (updateSource == "2")
         preferredName := isGitHubPreferred ? "GitHub" : "国内源"
         fallbackName := isGitHubPreferred ? "国内源" : "GitHub"
@@ -279,7 +286,7 @@ class VersionChecker {
         this._Log("首选源: " preferredName)
 
         ; 首选源（最多 3 次重试）
-        result := this._CheckSingleSource(preferredFn, preferredName, localVersion)
+        result := this._CheckSingleSource(preferredFn, preferredName, localVersion, committed)
 
         ; 成功或非网络类错误不降级
         if (result.status != "check_failed") {
@@ -290,7 +297,7 @@ class VersionChecker {
         Logger.Info("VersionChecker", preferredName " 3 次均失败，降级到 " fallbackName)
 
         ; 备选源（最多 3 次重试）
-        fallbackResult := this._CheckSingleSource(fallbackFn, fallbackName, localVersion)
+        fallbackResult := this._CheckSingleSource(fallbackFn, fallbackName, localVersion, committed)
 
         if (fallbackResult.status = "check_failed") {
             fallbackResult.message := I18n.T("两个更新源均不可用，请检查网络连接")

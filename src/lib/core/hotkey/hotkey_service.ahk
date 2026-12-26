@@ -115,10 +115,6 @@ class HotkeyService {
         EventBus.Subscribe("HotkeyToggleRequested", (*) => this.SwitchHotkey())
         EventBus.Subscribe("PlanToggleRequested", (data) => this.TogglePlan(data.key))
         EventBus.Subscribe("InLevelChanged", (data) => this._HandleInLevelChanged(data))
-        EventBus.Subscribe("SettingsChanged", (data) => this._HandleSettingsChanged(data))
-        EventBus.Subscribe("SettingsSaved", (*) => this._HandleSettingsSavedOrApplied())
-        EventBus.Subscribe("SettingsApplied", (*) => this._HandleSettingsSavedOrApplied())
-        EventBus.Subscribe("SettingsReset", (*) => this._HandleSettingsSavedOrApplied())
     }
 
     ; 处理关卡状态变化
@@ -188,22 +184,21 @@ class HotkeyService {
         }
     }
 
-    ; 处理设置变更
-    static _HandleSettingsChanged(data) {
-        if (data.key = "HoverOperate")
-            this.SetHoverOperate(data.value == "1")
-        else if (data.key = "SwitchHotkey")
-            this.SetSwitchKey()
-        else if (Config.AllHotkeys.Has(data.key) && this.HotkeyState)
-            this.EnableByTab(this._ActiveTab)
+    ; 设置提交后的显式热键应用配置
+    static RefreshFromCommitted() {
+        failures := []
+        if (this.HotkeyState)
+            this.EnableByTab(this._ActiveTab, failures)
+        else
+            this.HotkeyOff(true, failures)
+        this.SetSwitchKey(failures)
+        if (failures.Length > 0)
+            throw Error("部分热键未能生效：" failures[1])
     }
 
-    ; 处理保存/应用/重置完成
-    static _HandleSettingsSavedOrApplied() {
-        this.SetHoverOperate(Config.ReadCustomFromIni("HoverOperate") == "1")
-        if (this.HotkeyState)
-            this.EnableByTab(this._ActiveTab)
-        this.SetSwitchKey()
+    static _CollectFailure(failures, message) {
+        if IsObject(failures)
+            failures.Push(message)
     }
 
     ; 设置保存/应用失败后恢复被关闭的热键
@@ -367,8 +362,9 @@ class HotkeyService {
         GameKeys.InjectedPressKeys.Clear()
         HotIf(HotkeyContext)
         pattern := GameKeys.GetInterceptPattern()
+        committed := SettingsService.GetCommitted()
         for keyVar, _ in Constants.KeyNames {
-            hotkeyValue := Config.ReadHotkeyFromIni(keyVar)
+            hotkeyValue := committed.GetHotkey(keyVar)
             if (hotkeyValue != "" && this.ActionCallbacks.Has(keyVar)) {
                 try this._RegisterOne(hotkeyValue, this.ActionCallbacks[keyVar], pattern)
                 catch Error as e
@@ -384,14 +380,18 @@ class HotkeyService {
     }
 
     ; 禁用热键
-    static HotkeyOff(silent := false, *) {
+    static HotkeyOff(silent := false, failures := "", *) {
         HotIf(HotkeyContext)
-        for _ , hotkeyValue in HotkeyService.ActiveHotkeys {
-            try Hotkey(hotkeyValue, , "Off")
-            catch Error as e
-                Logger.Error("Hotkey", "关闭热键失败：" hotkeyValue " - " e.Message)
+        remaining := Map()
+        for hotkeyReg, _ in HotkeyService.ActiveHotkeys {
+            try Hotkey(hotkeyReg, , "Off")
+            catch Error as e {
+                Logger.Error("Hotkey", "关闭热键失败：" hotkeyReg " - " e.Message)
+                this._CollectFailure(failures, hotkeyReg "：" e.Message)
+                remaining[hotkeyReg] := hotkeyReg
+            }
         }
-        HotkeyService.ActiveHotkeys := Map()
+        HotkeyService.ActiveHotkeys := remaining
         HotkeyService.AdditionalSurfaceKeys := Map()
         KeyForward.DownHandled.Clear()
         KeyForward.SuppressUp.Clear()
@@ -404,15 +404,18 @@ class HotkeyService {
     }
 
     ; 启用指定组的热键
-    static EnableGroup(groupMap) {
+    static EnableGroup(groupMap, failures := "") {
         HotIf(HotkeyContext)
         pattern := GameKeys.GetInterceptPattern()
+        committed := SettingsService.GetCommitted()
         for keyVar, _ in groupMap {
-            hotkeyValue := Config.ReadHotkeyFromIni(keyVar)
+            hotkeyValue := committed.GetHotkey(keyVar)
             if (hotkeyValue != "" && this.ActionCallbacks.Has(keyVar)) {
                 try this._RegisterOne(hotkeyValue, this.ActionCallbacks[keyVar], pattern)
-                catch Error as e
+                catch Error as e {
                     Logger.Error("Hotkey", "注册热键失败：key=" keyVar ", value=" hotkeyValue ", callback=" this.ActionCallbacks[keyVar].Fn.Name ", error=" e.Message)
+                    this._CollectFailure(failures, keyVar "：" e.Message)
+                }
             }
         }
         HotIf
@@ -421,8 +424,9 @@ class HotkeyService {
     ; 构建热键明细列表（日志用）
     static _BuildDetailList(keyMap) {
         list := ""
+        committed := SettingsService.GetCommitted()
         for keyVar, _ in keyMap {
-            hotkeyValue := Config.ReadHotkeyFromIni(keyVar)
+            hotkeyValue := committed.GetHotkey(keyVar)
             if (hotkeyValue != "" && this.ActionCallbacks.Has(keyVar))
                 list .= keyVar "=" hotkeyValue ", "
         }
@@ -441,35 +445,34 @@ class HotkeyService {
     }
 
     ; 根据标签页启用对应热键组（全局组不随标签页切换）
-    static EnableByTab(tabName) {
-        this.HotkeyOff(true)
+    static EnableByTab(tabName, failures := "") {
+        this.HotkeyOff(true, failures)
         this._BuildCustomProfiles()
         if (tabName = "customKeys")
             tabName := this._ActiveTab
-        this.EnableGroup(Constants.GlobalHotkeys)
+        this.EnableGroup(Constants.GlobalHotkeys, failures)
         if (tabName = "keyBind" || tabName = "quick") {
-            this.EnableGroup(Constants.CombatHotkeys)
-            this.EnableGroup(Constants.QuickHotkeys)
-            this._EnableCustomGroup("combatQuick")
+            this.EnableGroup(Constants.CombatHotkeys, failures)
+            this.EnableGroup(Constants.QuickHotkeys, failures)
+            this._EnableCustomGroup("combatQuick", failures)
         }
         else if (tabName = "strongHoldProtocol") {
-            this.EnableGroup(Constants.StrongHoldHotkeys)
-            this._EnableCustomGroup("strongHoldProtocol")
+            this.EnableGroup(Constants.StrongHoldHotkeys, failures)
+            this._EnableCustomGroup("strongHoldProtocol", failures)
         }
-        this._EnableCustomGroup("global")
+        this._EnableCustomGroup("global", failures)
         Logger.Info("Hotkey", "热键已重建，数量=" this.ActiveHotkeys.Count ", 标签页=" tabName
             ", 明细: " this._BuildDetailForActiveTab(tabName) ", 自定义: " this._BuildCustomDetailList())
     }
 
     ; 内部：读取自定义按键并构建注册信息（慢路径）
     static _BuildCustomProfiles() {
-        CustomScriptEngine.Reload()
+        entries := SettingsService.GetCommitted().GetCustomHotkeys()
+        CustomScriptEngine.Reload(entries)
         this.CustomProfiles := Map()
-        for entry in Config.ReadCustomHotkeys() {
+        for entry in entries {
             id := "CustomHotkey" entry.Index
-            meta := HotkeySchema.CustomTypeProfiles.Has(entry.Type)
-                ? HotkeySchema.CustomTypeProfiles[entry.Type]
-                : HotkeySchema.CustomTypeProfiles["global"]
+            meta := HotkeySchema.CustomTypeProfiles[entry.Type]
             if entry.Key = "" || !CustomScriptEngine.IsRegistered(id) {
                 Logger.Info("Hotkey", "跳过自定义按键注册：" id "（未绑定或参数非法）")
                 continue
@@ -482,14 +485,16 @@ class HotkeyService {
     }
 
     ; 内部：注册指定生效组的自定义按键
-    static _EnableCustomGroup(group) {
+    static _EnableCustomGroup(group, failures := "") {
         HotIf(HotkeyContext)
         pattern := GameKeys.GetInterceptPattern()
         for id, info in this.CustomProfiles {
             if info.group = group {
                 try this._RegisterOne(info.key, info.profile, pattern)
-                catch Error as e
+                catch Error as e {
                     Logger.Error("Hotkey", "注册自定义热键失败：key=" id ", value=" info.key ", error=" e.Message)
+                    this._CollectFailure(failures, id "：" e.Message)
+                }
             }
         }
         HotIf
@@ -524,15 +529,16 @@ class HotkeyService {
     }
 
     ; 设置热键启用/禁用快捷键
-    static SetSwitchKey() {
+    static SetSwitchKey(failures := "") {
         HotIf(HotkeyContext)
-        switchKey := Config.ReadCustomFromIni("SwitchHotkey")
+        switchKey := SettingsService.GetCommitted().GetCustom("SwitchHotkey")
         if (switchKey != "") {
             try {
                 Hotkey(switchKey, HotkeyService.SwitchHotkey.Bind(HotkeyService), "On")
                 this.ActiveSwitchHotkey := switchKey
             } catch Error as e {
                 Logger.Error("Hotkey", "注册SwitchKey失败：key=" switchKey ", callback=" this.SwitchHotkey.Name ", error=" e.Message)
+                this._CollectFailure(failures, "SwitchHotkey：" e.Message)
             }
         }
         HotIf

@@ -14,6 +14,8 @@ class Theme {
     static _SubclassPtr := 0
     static _RefreshCallback := ""
     static _PaintErrorLogged := false
+    static _InRefresh := false
+    static LastRefreshError := ""
     static _PaletteSignature := ""
     static _LoggedKeys := Map()
     static _PendingLogs := []
@@ -29,12 +31,12 @@ class Theme {
         "Accent", "1994D2", "Link", "0645AD", "Heading", "333333", "Muted", "A0A0A0",
         "Hint", "9C9C9C", "Secondary", "6B6B6B", "Caption", "8A8A8A", "Grip", "A8ADB5",
         "Border", "D0D0D0", "Row", "F5F7FA", "Selected", "EAF2FB",
-        "Error", "D93025", "Unsaved", "FF0000", "Button", "F0F0F0", "Hover", "E5F1FB")
+        "Error", "D93025", "Unsaved", "FF0000", "Success", "1A7F37", "Button", "F0F0F0", "Hover", "E5F1FB")
     static Dark := Map("Window", "202020", "Field", "2B2B2B", "Text", "E6E6E6",
         "Accent", "4DB6EA", "Link", "6CBFFF", "Heading", "E6E6E6", "Muted", "999999",
         "Hint", "B0B0B0", "Secondary", "B0B0B0", "Caption", "B0B0B0", "Grip", "999999",
         "Border", "555555", "Row", "2B2B2B", "Selected", "26485E",
-        "Error", "FF6B6B", "Unsaved", "FF6B6B", "Button", "333333", "Hover", "414141")
+        "Error", "FF6B6B", "Unsaved", "FF6B6B", "Success", "3FB950", "Button", "333333", "Hover", "414141")
 
     ; 规范化规则唯一实现在 Constants.NormalizeThemeMode；此处仅保留对外薄封装
     static Normalize(mode) => Constants.NormalizeThemeMode(mode)
@@ -52,9 +54,6 @@ class Theme {
             return
         this._Ready := true
         this._LogCallback := ObjBindMethod(this, "_FlushLogs")
-        try this.SavedMode := this.Normalize(Config.ReadImportantFromIni("ThemeMode"))
-        catch as err
-            this._WarnOnce("ReadThemeMode", "读取主题设置失败，使用 auto：" err.Message)
         this._RefreshCallback := ObjBindMethod(this, "Refresh")
         this._SubclassPtr := CallbackCreate(ObjBindMethod(this, "_Subclass"), , 6)
         ; WM_SETTINGCHANGE / WM_THEMECHANGED / WM_SYSCOLORCHANGE
@@ -80,8 +79,10 @@ class Theme {
 
     ; 仅在初始化、成功持久化或取消时调用；按键重置不结束主题预览
     static Confirm(mode) {
-        this.Init()
         normalized := this.Normalize(mode)
+        if !this._Ready
+            this.SavedMode := normalized
+        this.Init()
         if (this.SavedMode != normalized || this.PreviewMode != "")
             Logger.Info("Theme", "确认/恢复：saved=" this.SavedMode ", preview=" this.PreviewMode " -> " normalized)
         this.SavedMode := normalized
@@ -97,22 +98,32 @@ class Theme {
     static Refresh(*) {
         wasCritical := A_IsCritical
         Critical("On")
-        try this._Refresh()
-        finally Critical(wasCritical)
+        try {
+            this.LastRefreshError := ""
+            this._InRefresh := true
+            try this._Refresh()
+            finally this._InRefresh := false
+        } finally Critical(wasCritical)
     }
 
     static _Refresh() {
         appsLight := 1
         try appsLight := RegRead("HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1)
-        catch as err
-            this._WarnOnce("AppsUseLightTheme", "读取系统应用主题失败，使用浅色默认值：" err.Message)
+        catch as err {
+            refreshError := "读取系统应用主题失败，使用浅色默认值：" err.Message
+            this._RecordRefreshError(refreshError)
+            this._WarnOnce("AppsUseLightTheme", refreshError)
+        }
         ; HIGHCONTRASTW：cbSize(4) + dwFlags(4) + LPWSTR(指针宽度)；只读取 HCF_HIGHCONTRASTON
         hc := Buffer(8 + A_PtrSize, 0)
         NumPut("UInt", hc.Size, hc)
         if DllCall("user32\SystemParametersInfoW", "UInt", 0x42, "UInt", hc.Size, "Ptr", hc, "UInt", 0)
             this.HighContrast := !!(NumGet(hc, 4, "UInt") & 1)
-        else
-            this._WarnOnce("SPI_GET HIGHCONTRAST", "高对比度查询失败，保留上次状态，win32=" A_LastError)
+        else {
+            refreshError := "高对比度查询失败，保留上次状态，win32=" A_LastError
+            this._RecordRefreshError(refreshError)
+            this._WarnOnce("SPI_GET HIGHCONTRAST", refreshError)
+        }
         this.IsDark := this.Resolve(this.SavedMode, this.PreviewMode, appsLight, this.HighContrast) = "dark"
         signature := this.IsDark ":" this.HighContrast
         if this.HighContrast {
@@ -148,7 +159,7 @@ class Theme {
                 case "Button", "Hover": index := 15
                 case "Border", "Grip": index := 18
                 case "Selected": index := 13
-                case "Accent", "Link", "Error", "Unsaved": index := 26
+                case "Accent", "Link", "Error", "Unsaved", "Success": index := 26
                 case "Muted", "Hint", "Caption", "Secondary": index := 17
             }
             return this._RgbHex(DllCall("user32\GetSysColor", "Int", index, "UInt"))
@@ -169,7 +180,9 @@ class Theme {
         if !this._Brushes.Has(color) {
             brush := DllCall("gdi32\CreateSolidBrush", "UInt", color, "Ptr")
             if !brush {
-                this._WarnOnce("CreateSolidBrush", "创建主题画刷失败，使用系统黑/白画刷，role=" role)
+                refreshError := "创建主题画刷失败，使用系统黑/白画刷，role=" role
+                this._RecordRefreshError(refreshError)
+                this._WarnOnce("CreateSolidBrush", refreshError)
                 ; Stock object 属于系统，不能纳入 _Brushes 的 DeleteObject 所有权
                 return DllCall("gdi32\GetStockObject", "Int", this.IsDark ? 4 : 0, "Ptr")
             }
@@ -248,6 +261,11 @@ class Theme {
         this._LogOnce("WARN", key, message)
     }
 
+    static _RecordRefreshError(message) {
+        if (this._InRefresh && StrLen(this.LastRefreshError) = 0)
+            this.LastRefreshError := message
+    }
+
     ; 可预期的降级
     static _InfoOnce(key, message) {
         this._LogOnce("INFO", key, message)
@@ -313,7 +331,7 @@ class Theme {
     }
 
     static _FontOptions(options, &role) {
-        if RegExMatch(options, "i)(?<!\S)c(Default|Text|Accent|Link|Heading|Muted|Hint|Secondary|Caption|Grip|Error|Unsaved)(?=\s|$)", &m) {
+        if RegExMatch(options, "i)(?<!\S)c(Default|Text|Accent|Link|Heading|Muted|Hint|Secondary|Caption|Grip|Error|Unsaved|Success)(?=\s|$)", &m) {
             role := m[1] = "Default" ? "Text" : m[1]
             options := StrReplace(options, m[0], "c" this.Color(role))
         }
